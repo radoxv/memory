@@ -1,7 +1,7 @@
 module main
 
 import drift_v
-import mapped
+import memory.mapped
 import os
 import base.errors
 import x.json2
@@ -312,7 +312,7 @@ fn test_memory_mapped_contract() ! {
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'memory-mapped'
-		test:     'drift_tests.memory_mapped_drift_test#test_memory_mapped_contract'
+		test:     'tools.drift.tests.memory_mapped_drift_test#test_memory_mapped_contract'
 		cases:    cases
 	}, fn (mut ctx drift_v.DriftContext) ! {
 		for i, cid in ctx.cases {

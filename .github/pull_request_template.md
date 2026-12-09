@@ -11,7 +11,7 @@
 - [ ] `memory.mapped`
 - [ ] `memory.virtual`
 - [ ] Build, Tools & CI (`Makefile`, `tools/`, `.github/`)
-- [ ] DRIFT Contracts (`.drift/`, `drift_tests/`)
+- [ ] DRIFT Contracts (`.drift/`, `tools/drift/tests/`)
 - [ ] Documentation (`*.md`, `docs/`)
 
 ## Engineering & Compatibility Checklist

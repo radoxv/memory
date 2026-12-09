@@ -250,7 +250,7 @@ fn test_memory_pool_contract() ! {
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'memory-pool'
-		test:     'drift_tests.memory_pool_drift_test#test_memory_pool_contract'
+		test:     'tools.drift.tests.memory_pool_drift_test#test_memory_pool_contract'
 		cases:    cases
 	}, fn (mut ctx drift_v.DriftContext) ! {
 		for cid in ctx.cases {

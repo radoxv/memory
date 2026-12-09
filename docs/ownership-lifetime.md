@@ -69,7 +69,7 @@ Mirroring `base.resources.Budget` / `Lease`:
 | `memory` | `Buffer.set`, `AlignedBuffer.set`, `MutView.set` | Contents unchanged on out-of-bounds or uninitialized receiver |
 | `memory` | `Allocator.alloc`, `Allocator.release` | `live_bytes` and `live_allocations` unchanged on invalid alignment/size, ceiling/OOM, or owner mismatch |
 | `memory.layout` | `compute_layout`, `padded`, `padded_array`, `block`, `new_soa_columns`, `new_soa_layout` | No partial allocations leaked; `set` / `transpose_*` fail atomically before mutating on shape/bounds mismatch |
-| `memory.arena` | `Arena.alloc_bytes`, `Arena.alloc_slice`, `Arena.reset_to` | `offset`, `generation`, and dead-mark table completely unchanged on OOM, invalid alignment, or invalid/stale/cross-arena `Mark` |
+| `memory.arena` | `Arena.alloc_bytes`, `Arena.alloc_slice`, `Arena.reset_to` | `offset`, `generation`, and mark stack completely unchanged on OOM, invalid alignment, or invalid/stale/cross-arena `Mark` |
 | `memory.arena` | `Region.defer_cleanup` | Finalizer list unchanged on nil callback, closed region, or full finalizer capacity |
 | `memory.pool` | `Pool.acquire`, `try_acquire`, `BufferPool.acquire`, `try_acquire` | Free list, `in_use`, and `ref_count` unchanged on closed/exhausted/oversized error |
 | `memory.pool` | `Slab.insert`, `Slab.set`, `Slab.remove` | Bitmap, generations, and `len` unchanged on full slab or stale/cross-slab `SlotToken` |

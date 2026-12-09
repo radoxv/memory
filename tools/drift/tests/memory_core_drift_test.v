@@ -272,7 +272,7 @@ fn test_memory_core_contract() ! {
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'memory-core'
-		test:     'drift_tests.memory_core_drift_test#test_memory_core_contract'
+		test:     'tools.drift.tests.memory_core_drift_test#test_memory_core_contract'
 		cases:    cases
 	}, fn (mut ctx drift_v.DriftContext) ! {
 		for cid in ctx.cases {

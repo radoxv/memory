@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover native test files; DRIFT bridge tests run separately via ci/run-drift.sh."""
+"""Discover native test files; DRIFT bridge tests run separately via tools/drift/run-drift.sh."""
 import argparse
 import os
 import re
@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDED = {'vendor','drift_tests','bridges','dist','build','profiles','governance','verifier','scripts','__pycache__'}
+EXCLUDED = {'vendor','drift_tests','bridges','dist','build','profiles','governance','verifier','scripts','tools','__pycache__'}
 
 def eligible(path, module):
     return not any(

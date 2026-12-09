@@ -33,4 +33,4 @@ a minimal reproduction, and the impact and conditions needed to trigger it.
 - **Offline verification.** The Makefile exports
   `V_C_ERROR_BUG_REPORT_DISABLED=1` so V compiler checks do not send compile
   snippets externally. `make bridge-provenance` checks the vendored MIT DRIFT V
-  bridge against `bridges/drift_v/PROVENANCE.sha256`.
+  bridge against `tools/drift/bridges/drift_v/PROVENANCE.sha256`.
