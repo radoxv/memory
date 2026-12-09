@@ -11,6 +11,7 @@ V 0.5.3 explicit-lifetime memory library. `memory.v` is the root module;
 - **Ownership, manual memory, or threads:** read `docs/ownership-lifetime.md`.
 - **Covered behavior:** read the relevant `.drift/contracts/memory-<module>.toml`
   (`memory-core.toml` for the root) and follow `docs/contract.md`.
+- **Upstream V bugs:** follow [`docs/upstream-v.md`](https://github.com/radoxv/.github/blob/main/docs/upstream-v.md).
 
 ## Invariants
 
