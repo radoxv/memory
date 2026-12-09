@@ -1,0 +1,115 @@
+drift = "0.3"
+id = "memory-mapped"
+intent = "Verify cross-platform Mapping access control, flush persistence, copy-on-write isolation, PageView partitioning, concurrent truncation detection, portable fallback, and close invalidation in memory.mapped."
+
+[use]
+profile = "memory-api@1"
+
+[scope]
+surface = "memory.mapped"
+writes = ["fs:temp"]
+reads = ["fs:temp"]
+indirect = ["os:mmap"]
+
+[bind]
+code = ["mapped/**"]
+
+[cases.unset-access-fails-closed]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "unset_access"
+when.int_input = 64
+then.ok = false
+then.error_code = "10401"
+then.category = "invalid_input"
+then.bool_output = true
+
+[cases.read-only-rejects-mut-view]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "read_only_mut_view"
+when.int_input = 64
+then.ok = false
+then.error_code = "10405"
+then.category = "conflict"
+then.int_output = 64
+
+[cases.read-only-rejects-flush]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "read_only_flush"
+when.int_input = 64
+then.ok = false
+then.error_code = "10405"
+then.category = "conflict"
+then.int_output = 64
+
+[cases.read-write-flush-persists-bytes]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "read_write_flush"
+when.samples = [1, 2, 3, 4, 5]
+then.ok = true
+then.error_code = ""
+then.items = [1, 2, 3, 4, 5]
+
+[cases.copy-on-write-preserves-backing-file]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "copy_on_write_isolation"
+when.samples = [10, 20, 30, 40]
+when.int_arg = 99
+then.ok = true
+then.error_code = ""
+then.int_output = 99
+then.int_secondary = 10
+
+[cases.multipage-pageview-partition]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "multipage_partition"
+when.int_input = 17
+then.ok = true
+then.error_code = ""
+then.int_output = 2
+then.int_secondary = 17
+then.bool_output = true
+
+[cases.portable-close-without-flush-discards-writes]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "portable_unflushed_close"
+when.samples = [10, 20, 30, 40]
+when.int_arg = 99
+then.ok = true
+then.error_code = ""
+then.int_output = 99
+then.int_secondary = 10
+
+[cases.concurrent-truncate-detected]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "detect_truncate_portable"
+when.int_input = 128
+when.int_arg = 32
+then.ok = false
+then.error_code = "10412"
+then.category = "corrupt"
+then.int_output = 128
+
+[cases.portable-backend-and-post-close-rejected]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "portable_and_close"
+when.samples = [7, 8, 9]
+then.ok = false
+then.error_code = "10406"
+then.category = "closed"
+then.bool_output = false
+then.items = [7, 8, 9]
+
+[approval]
+behavior_ref = "dr2b:c6537d74baff"
+assurance_ref = "dr2a:33ca2436102d"
+by = "Lukasz Radkiewicz"
+at = 2026-12-09T01:14:23Z

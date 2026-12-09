@@ -1,0 +1,17 @@
+# Changelog
+
+User-visible changes, newest release first.
+
+## [Unreleased]
+
+## 0.1.0 — 2026-12-09
+
+Initial open-source release under the MIT License.
+
+- `memory`: explicit-lifetime `Buffer[T]`, `AlignedBuffer[T]` (with `into_buffer`), non-owning `View[T]` / `MutView[T]` with shifted alignment, `AliasPolicy` overlap-checked copies, `align_of[T]`, checked alignment/overflow helpers, best-effort `zeroize_bytes`, and bounded thread-safe `Allocator` / `Allocation` with owned child `resources.Budget` support.
+- `memory.layout`: explicit alignment and padding audits (`Layout`, `FieldSpec`), false-sharing isolation (`Padded[T]`, `PaddedArray[T]` with caller-supplied `line_size`), AoSoA tiling (`BlockLayout`, `Blocks[T]` with zeroed tail lanes), and equal-length SoA (`SoaColumns[T]`, `SoaLayout`).
+- `memory.arena`: bounded bump `Arena` with explicit alignment and bounded mark-stack rollback (`Mark` / `reset_to`), reusable `Scratch` with `clone_bytes`, and bulk `Region` with reentrancy-safe LIFO non-memory finalization.
+- `memory.pool`: fixed-capacity thread-safe `Pool[T]` with opaque ref-counted idempotent `Lease[T]`, size-classed aligned `BufferPool` / `BufferLease` with explicit `SpillPolicy` and best-effort zeroization, and bitmap-indexed generation-checked `Slab[T]` / `SlotToken`.
+- `memory.mapped`: cross-platform file-backed `Mapping` (`.read_only`, `.read_write`, `.copy_on_write`), explicit `FallbackMode` (`.fail_closed` vs `.portable_copy`), range-checked views and `PageView`, point-in-time `verify_file_size`, and page-aligned `flush` / `flush_range`.
+- `memory.virtual`: capability probing (`probe_capabilities`), anonymous `VirtualRegion` with explicit huge-page fallback reporting, non-destructive `PagePolicy` (`advise` / `advise_mapping`), explicit `mut` `discard` / `discard_range`, and best-effort `NumaNode` / `node_of` / `bind`.
+- Uses `radoxv/base` for structured errors and resource budgets. Verification covers V 0.5.3 (default GC and `-gc none`), `vlint` 0.2.1 policy checks, and 6 owner-approved DRIFT behaviour contracts (55 cases).

@@ -1,0 +1,126 @@
+drift = "0.3"
+id = "memory-arena"
+intent = "Verify bounded arena OOM atomicity, nested branch-safe Mark rollback, cross-arena/stale mark rejection, Scratch promotion, and Region LIFO finalization in memory.arena."
+
+[use]
+profile = "memory-api@1"
+
+[scope]
+surface = "memory.arena"
+writes = []
+reads = []
+indirect = "none"
+
+[bind]
+code = ["arena/**"]
+
+[cases.arena-oom-leaves-offset-unchanged]
+at = ["unit"]
+writes = []
+when.operation = "arena_oom"
+when.int_limit = 64
+when.int_input = 40
+when.int_arg = 40
+when.int_extra = 8
+then.ok = false
+then.error_code = "10204"
+then.category = "limit_exceeded"
+then.int_output = 40
+then.int_secondary = 24
+
+[cases.nested-marks-lifo-rollback]
+at = ["unit"]
+writes = []
+when.operation = "nested_marks_lifo"
+when.int_limit = 256
+when.int_input = 32
+when.int_arg = 64
+then.ok = true
+then.error_code = ""
+then.int_output = 32
+then.int_secondary = 0
+
+[cases.rewound-branch-mark-invalidated]
+at = ["unit"]
+writes = []
+when.operation = "rewound_branch_mark"
+when.int_limit = 256
+when.int_input = 32
+when.int_arg = 96
+then.ok = false
+then.error_code = "10205"
+then.category = "conflict"
+then.int_output = 96
+
+[cases.cross-arena-mark-rejected]
+at = ["unit"]
+writes = []
+when.operation = "cross_arena_mark"
+when.int_limit = 128
+then.ok = false
+then.error_code = "10205"
+then.category = "conflict"
+then.bool_output = true
+
+[cases.post-reset-mark-rejected]
+at = ["unit"]
+writes = []
+when.operation = "post_reset_mark"
+when.int_limit = 128
+when.int_input = 32
+then.ok = false
+then.error_code = "10205"
+then.category = "conflict"
+then.int_output = 1
+
+[cases.arena-mark-depth-exceeded]
+at = ["unit"]
+writes = []
+when.operation = "mark_depth_limit"
+when.int_limit = 128
+when.int_arg = 2
+then.ok = false
+then.error_code = "10212"
+then.category = "limit_exceeded"
+then.int_output = 2
+
+[cases.scratch-clone-bytes-survives-reset]
+at = ["unit"]
+writes = []
+when.operation = "scratch_clone_bytes"
+when.int_limit = 128
+when.samples = [5, 10, 15, 20]
+then.ok = true
+then.error_code = ""
+then.int_output = 0
+then.int_secondary = 4
+then.items = [5, 10, 15, 20]
+
+[cases.region-lifo-finalizers-and-idempotent-close]
+at = ["unit"]
+writes = []
+when.operation = "region_lifo_close"
+when.int_limit = 128
+when.int_input = 3
+then.ok = true
+then.error_code = ""
+then.int_output = 3
+then.bool_output = true
+then.items = [3, 2, 1]
+
+[cases.region-finalizers-full-atomic]
+at = ["unit"]
+writes = []
+when.operation = "region_finalizers_full"
+when.int_limit = 128
+when.int_arg = 2
+then.ok = false
+then.error_code = "10211"
+then.category = "limit_exceeded"
+then.int_output = 2
+
+[approval]
+behavior_ref = "dr2b:cb0bcc92bebc"
+assurance_ref = "dr2a:4166bb8ca7ce"
+by = "Lukasz Radkiewicz"
+at = 2026-12-09T01:14:23Z

@@ -1,0 +1,104 @@
+drift = "0.3"
+id = "memory-layout"
+intent = "Verify explicit alignment/padding audit, false-sharing cache-line separation, AoSoA tail handling, and SoA equal-length transpose round-trips in memory.layout."
+
+[use]
+profile = "memory-api@1"
+
+[scope]
+surface = "memory.layout"
+writes = []
+reads = []
+indirect = "none"
+
+[bind]
+code = ["layout/**"]
+
+[cases.compute-layout-padding-conservation]
+at = ["unit"]
+writes = []
+when.operation = "compute_layout"
+when.samples = [1, 1, 8, 8, 2, 2]
+then.ok = true
+then.error_code = ""
+then.int_output = 24
+then.int_secondary = 8
+then.int_tertiary = 13
+
+[cases.padded-array-invalid-line-size-rejected]
+at = ["unit"]
+writes = []
+when.operation = "padded_array_invalid"
+when.int_input = 4
+when.int_arg = 48
+then.ok = false
+then.error_code = "10103"
+then.category = "invalid_input"
+then.bool_output = true
+
+[cases.padded-array-128-byte-line-separation]
+at = ["unit"]
+writes = []
+when.operation = "padded_array"
+when.int_input = 4
+when.int_arg = 128
+then.ok = true
+then.error_code = ""
+then.int_output = 128
+then.bool_output = true
+then.bool_secondary = true
+
+[cases.aosoa-blocks-tail-handling-and-roundtrip]
+at = ["unit"]
+writes = []
+when.operation = "blocks_roundtrip"
+when.int_arg = 4
+when.samples = [11, 22, 33, 44, 55, 66]
+then.ok = true
+then.error_code = ""
+then.int_output = 2
+then.int_secondary = 2
+then.bool_output = true
+then.items = [11, 22, 33, 44, 55, 66]
+
+[cases.aosoa-zero-lanes-rejected]
+at = ["unit"]
+writes = []
+when.operation = "blocks_zero_lanes"
+when.int_arg = 0
+when.samples = [1, 2, 3]
+then.ok = false
+then.error_code = "10102"
+then.category = "invalid_input"
+then.bool_output = true
+
+[cases.soa-transpose-roundtrip-equal-lengths]
+at = ["unit"]
+writes = []
+when.operation = "soa_transpose"
+when.int_input = 3
+when.int_arg = 2
+when.samples = [1, 2, 3, 4, 5, 6]
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+then.items = [1, 2, 3, 4, 5, 6]
+
+[cases.soa-transpose-length-mismatch-atomic]
+at = ["unit"]
+writes = []
+when.operation = "soa_transpose_mismatch"
+when.int_input = 3
+when.int_arg = 2
+when.samples = [1, 2, 3, 4, 5]
+then.ok = false
+then.error_code = "10104"
+then.category = "invalid_input"
+then.items = [9, 9, 9, 9, 9, 9]
+
+[approval]
+behavior_ref = "dr2b:df264d06c6f6"
+assurance_ref = "dr2a:5d96bd158469"
+by = "Lukasz Radkiewicz"
+at = 2026-12-09T01:14:23Z

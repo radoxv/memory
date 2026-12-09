@@ -1,0 +1,111 @@
+drift = "0.3"
+id = "memory-virtual"
+intent = "Verify fail-closed virtual memory options, page-rounded anonymous reservations, explicit PagePolicy advise on regions and mappings, and honest capability/fallback reporting in memory.virtual."
+
+[use]
+profile = "memory-api@1"
+
+[scope]
+surface = "memory.virtual"
+writes = ["fs:temp"]
+reads = ["fs:temp"]
+indirect = ["os:vm"]
+
+[bind]
+code = ["virtual/**"]
+
+[cases.unset-reserve-options-fail-closed]
+at = ["unit"]
+writes = []
+when.operation = "unset_reserve"
+then.ok = false
+then.error_code = "10501"
+then.category = "invalid_input"
+then.bool_output = true
+
+[cases.standard-reserve-page-rounded-and-rw]
+at = ["unit"]
+writes = []
+when.operation = "standard_reserve_rw"
+when.int_input = 100
+when.int_arg = 42
+then.ok = true
+then.error_code = ""
+then.int_output = 42
+then.bool_output = true
+then.bool_secondary = true
+
+[cases.region-advise-sequential-explicit]
+at = ["unit"]
+writes = []
+when.operation = "region_advise"
+when.int_input = 4096
+when.flag = true
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+
+[cases.region-discard-explicit]
+at = ["unit"]
+writes = []
+when.operation = "region_discard"
+when.int_input = 4096
+when.flag = true
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+
+[cases.advise-portable-mapping-fail-closed]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "advise_portable_mapping"
+when.flag = false
+then.ok = false
+then.error_code = "10502"
+then.category = "unsupported"
+then.int_output = 64
+
+[cases.advise-portable-mapping-allow-fallback]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "advise_portable_mapping"
+when.flag = true
+then.ok = true
+then.error_code = ""
+then.bool_output = false
+then.bool_secondary = true
+
+[cases.numa-negative-cpu-returns-none]
+at = ["unit"]
+writes = []
+when.operation = "numa_negative_cpu"
+when.int_input = -1
+then.ok = true
+then.error_code = ""
+then.bool_output = false
+
+[cases.numa-negative-node-rejected]
+at = ["unit"]
+writes = []
+when.operation = "numa_negative_node"
+when.int_input = -1
+then.ok = false
+then.error_code = "10501"
+then.category = "invalid_input"
+then.bool_output = true
+
+[cases.numa-bind-honest-fallback]
+at = ["unit"]
+writes = []
+when.operation = "numa_bind_fallback"
+when.int_input = 4096
+when.flag = true
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+
+[approval]
+behavior_ref = "dr2b:994c82811070"
+assurance_ref = "dr2a:a62d06866fb4"
+by = "Lukasz Radkiewicz"
+at = 2026-12-09T01:14:23Z

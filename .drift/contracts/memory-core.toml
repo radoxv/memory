@@ -1,0 +1,147 @@
+drift = "0.3"
+id = "memory-core"
+intent = "Verify alignment arithmetic, power-of-two aligned buffers, view bounds, overlap-policy error atomicity, and bounded allocator isolation in module memory."
+
+[use]
+profile = "memory-api@1"
+
+[scope]
+surface = "memory"
+writes = []
+reads = []
+indirect = "none"
+
+[bind]
+code = ["memory.v", "memory_test.v", "memory_laws_test.v"]
+
+[cases.align-up-and-padding]
+at = ["unit"]
+writes = []
+when.operation = "align_up_and_padding"
+when.int_input = 19
+when.int_arg = 16
+then.ok = true
+then.error_code = ""
+then.int_output = 32
+then.int_secondary = 13
+
+[cases.non-power-of-two-alignment-rejected]
+at = ["unit"]
+writes = []
+when.operation = "aligned_buffer_invalid"
+when.int_input = 64
+when.int_arg = 48
+then.ok = false
+then.error_code = "10002"
+then.category = "invalid_input"
+then.bool_output = true
+
+[cases.aligned-buffer-address-divisible]
+at = ["unit"]
+writes = []
+when.operation = "aligned_buffer"
+when.int_input = 100
+when.int_arg = 64
+then.ok = true
+then.error_code = ""
+then.int_output = 100
+then.int_secondary = 64
+then.bool_output = true
+
+[cases.view-out-of-bounds-rejected]
+at = ["unit"]
+writes = []
+when.operation = "view_range"
+when.int_input = 16
+when.int_arg = 10
+when.int_limit = 20
+then.ok = false
+then.error_code = "10003"
+then.category = "invalid_input"
+then.int_output = 16
+
+[cases.copy-into-forbid-overlap-atomic]
+at = ["unit"]
+writes = []
+when.operation = "copy_overlap"
+when.flag = false
+when.samples = [10, 20, 30, 40, 50, 60]
+then.ok = false
+then.error_code = "10004"
+then.category = "conflict"
+then.items = [10, 20, 30, 40, 50, 60]
+
+[cases.copy-into-allow-overlap-succeeds]
+at = ["unit"]
+writes = []
+when.operation = "copy_overlap"
+when.flag = true
+when.samples = [10, 20, 30, 40, 50, 60]
+then.ok = true
+then.error_code = ""
+then.items = [10, 10, 20, 30, 40, 60]
+
+[cases.copy-into-reverse-overlap-and-empty]
+at = ["unit"]
+writes = []
+when.operation = "copy_reverse_and_empty"
+when.samples = [10, 20, 30, 40, 50, 60]
+then.ok = true
+then.error_code = ""
+then.int_output = 0
+then.items = [10, 30, 40, 50, 60, 60]
+
+[cases.allocator-ceiling-rejected]
+at = ["unit"]
+writes = []
+when.operation = "allocator_ceiling"
+when.int_limit = 128
+when.int_input = 64
+when.int_arg = 80
+then.ok = false
+then.error_code = "10009"
+then.category = "limit_exceeded"
+then.int_output = 64
+then.int_secondary = 1
+
+[cases.allocator-cross-owner-rejected]
+at = ["unit"]
+writes = []
+when.operation = "allocator_cross_owner"
+when.int_limit = 256
+when.int_input = 64
+then.ok = false
+then.error_code = "10012"
+then.category = "conflict"
+then.int_output = 1
+then.int_secondary = 0
+
+[cases.allocator-release-after-destroy]
+at = ["unit"]
+writes = []
+when.operation = "allocator_late_close"
+when.int_limit = 256
+when.int_input = 64
+then.ok = true
+then.error_code = ""
+then.bool_output = false
+
+[cases.buffer-budget-lifecycle-and-denial-rollback]
+at = ["unit"]
+writes = []
+when.operation = "buffer_budget_lifecycle"
+when.int_input = 64
+when.int_arg = 32
+when.int_limit = 80
+then.ok = false
+then.error_code = "4003"
+then.category = "limit_exceeded"
+then.int_output = 64
+then.int_secondary = 0
+then.int_tertiary = 0
+
+[approval]
+behavior_ref = "dr2b:50f69f455232"
+assurance_ref = "dr2a:13d8f000e6b8"
+by = "Lukasz Radkiewicz"
+at = 2026-12-09T01:14:23Z

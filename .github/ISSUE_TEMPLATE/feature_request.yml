@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a change with a concrete use case.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: Read the [organization contribution guide](https://github.com/radoxv/.github/blob/main/CONTRIBUTING.md) before proposing a change to `radoxv/memory`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and use case
+      description: Who needs this, what cannot be done today, and why does it matter?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Explain how it keeps radoxv/base as the only external runtime dependency and fails closed.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Include the native V/vlib option and the cost of doing nothing.
+    validations:
+      required: true

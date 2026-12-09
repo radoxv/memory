@@ -1,0 +1,133 @@
+drift = "0.3"
+id = "memory-pool"
+intent = "Verify homogeneous Pool conservation and idempotent Lease release, zeroization before reuse, size-classed BufferPool spill policies, and bitmap Slab stale/cross-slab SlotToken rejection in memory.pool."
+
+[use]
+profile = "memory-api@1"
+
+[scope]
+surface = "memory.pool"
+writes = []
+reads = []
+indirect = "none"
+
+[bind]
+code = ["pool/**"]
+
+[cases.pool-exhaustion-and-conservation]
+at = ["unit"]
+writes = []
+when.operation = "pool_exhaustion"
+when.int_limit = 2
+then.ok = false
+then.error_code = "10302"
+then.category = "limit_exceeded"
+then.int_output = 2
+then.int_secondary = 0
+
+[cases.lease-double-close-and-post-release-denied]
+at = ["unit"]
+writes = []
+when.operation = "lease_double_close"
+when.int_limit = 2
+when.int_input = 77
+then.ok = false
+then.error_code = "10305"
+then.category = "conflict"
+then.int_output = 0
+then.int_secondary = 2
+then.bool_output = false
+
+[cases.lease-close-after-pool-destroy-safe]
+at = ["unit"]
+writes = []
+when.operation = "lease_after_destroy"
+when.int_limit = 2
+when.int_input = 55
+then.ok = true
+then.error_code = ""
+then.int_output = 55
+then.bool_output = false
+
+[cases.pool-zeroization-before-reuse]
+at = ["unit"]
+writes = []
+when.operation = "pool_zero_reuse"
+when.int_limit = 1
+when.int_input = 999
+when.flag = true
+then.ok = true
+then.error_code = ""
+then.int_output = 0
+
+[cases.pool-no-zeroization-preserves-bytes]
+at = ["unit"]
+writes = []
+when.operation = "pool_zero_reuse"
+when.int_limit = 1
+when.int_input = 999
+when.flag = false
+then.ok = true
+then.error_code = ""
+then.int_output = 999
+
+[cases.buffer-pool-zero-size-rejected]
+at = ["unit"]
+writes = []
+when.operation = "buffer_pool_zero_size"
+then.ok = false
+then.error_code = "10310"
+then.category = "invalid_input"
+then.bool_output = true
+
+[cases.buffer-pool-exact-class-denies-spill]
+at = ["unit"]
+writes = []
+when.operation = "buffer_pool_spill"
+when.flag = false
+when.int_input = 32
+then.ok = false
+then.error_code = "10302"
+then.category = "limit_exceeded"
+then.int_output = 1
+
+[cases.buffer-pool-allow-larger-class-spills]
+at = ["unit"]
+writes = []
+when.operation = "buffer_pool_spill"
+when.flag = true
+when.int_input = 32
+then.ok = true
+then.error_code = ""
+then.int_output = 128
+
+[cases.slab-stale-token-rejected]
+at = ["unit"]
+writes = []
+when.operation = "slab_stale_token"
+when.int_limit = 8
+when.int_input = 42
+when.int_arg = 99
+then.ok = false
+then.error_code = "10305"
+then.category = "conflict"
+then.int_output = 99
+then.int_secondary = 1
+
+[cases.slab-cross-slab-token-rejected]
+at = ["unit"]
+writes = []
+when.operation = "slab_cross_slab_token"
+when.int_limit = 8
+when.int_input = 42
+when.int_arg = 77
+then.ok = false
+then.error_code = "10305"
+then.category = "conflict"
+then.int_output = 42
+
+[approval]
+behavior_ref = "dr2b:93d141833ad1"
+assurance_ref = "dr2a:171fbc5a6b4c"
+by = "Lukasz Radkiewicz"
+at = 2026-12-09T01:14:23Z
