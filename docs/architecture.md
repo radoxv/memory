@@ -19,6 +19,9 @@ docs/
   ownership-lifetime.md       # GC default & -gc none ownership, view invalidation, use-after-reset, error atomicity, vlint rules
   laws.md                     # Mathematical laws and compliance suites per module
   contract.md                 # DRIFT 0.3 assurance boundary
+  evidence.md                 # Evidence capture and reproducibility
+  governance.md               # Owner-controlled DRIFT governance activation
+  release.md                  # Release and packaging checklist
   testing.md                  # Verification strategy
   modules/                    # Per-module public API & invariant specifications (6 files)
 .drift/

@@ -23,7 +23,7 @@
 - [ ] Docs and DRIFT contracts updated where behaviour changed (no weakened tests or unapproved contract edits).
 - [ ] *(Recommended on green PRs)* Test-adequacy review considered with [Countergreen](https://github.com/rad-ox/countergreen) before merge.
 
-Report suspected vulnerabilities privately per the [security policy](SECURITY.md).
+Report suspected vulnerabilities privately per the [security policy](https://github.com/radoxv/memory/blob/main/.github/SECURITY.md).
 
 ## Local validation
 
@@ -43,4 +43,4 @@ make check
 
 ## License
 
-- [ ] I confirm that this contribution is submitted under the MIT License as set out in [`LICENSE`](../LICENSE) and the [organization contribution guide](https://github.com/radoxv/.github/blob/main/CONTRIBUTING.md).
+- [ ] I confirm that this contribution is submitted under the MIT License as set out in [`LICENSE`](https://github.com/radoxv/memory/blob/main/LICENSE) and the [organization contribution guide](https://github.com/radoxv/.github/blob/main/CONTRIBUTING.md).
