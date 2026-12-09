@@ -12,9 +12,9 @@ fn make_temp_path(seq int) string {
 	tmp := os.temp_dir()
 	sep := $if windows { '\\' } $else { '/' }
 	res := if tmp.ends_with('/') || tmp.ends_with('\\') {
-		'${tmp}rad_ox_virtual_drift_${pid}_${seq}.bin'
+		'${tmp}memory_virtual_drift_${pid}_${seq}.bin'
 	} else {
-		'${tmp}${sep}rad_ox_virtual_drift_${pid}_${seq}.bin'
+		'${tmp}${sep}memory_virtual_drift_${pid}_${seq}.bin'
 	}
 	unsafe { tmp.free() }
 	return res
@@ -234,7 +234,7 @@ fn test_memory_virtual_contract() ! {
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'memory-virtual'
-		test:     'drift_tests.memory_virtual_drift_test#test_memory_virtual_contract'
+		test:     'tools.drift.tests.memory_virtual_drift_test#test_memory_virtual_contract'
 		cases:    cases
 	}, fn (mut ctx drift_v.DriftContext) ! {
 		for cid in ctx.cases {

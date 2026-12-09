@@ -25,10 +25,9 @@ docs/
   config.toml                 # Area configuration
   profiles/memory-api@1.toml  # Typed domain profile
   contracts/memory-*.toml     # 6 owner-approved behavioural contracts
-bridges/drift_v/              # Vendored DRIFT V bridge with verified PROVENANCE.sha256
 vlint.toml                    # Fail-closed vlint policy (gc_none = true, v_version = "0.5.3", VL040-VL044 errors)
 examples/                     # Minimal compilable usage examples
-tools/                        # Dev-only audit/test scripts (never imported in production)
+tools/                        # Dev-only scripts, pinned tools/v-commit, and tools/drift/ (bridge, tests, runners)
 ```
 
 ## 2. Strictly Acyclic DAG (External & Internal)

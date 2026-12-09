@@ -2,12 +2,13 @@ SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 export V_C_ERROR_BUG_REPORT_DISABLED := 1
 
-# If bootstrapping a compiler archive, pin its SHA-256 in toolchain.lock, verify
-# it before extraction, and remove .toolchain/v/AGENTS.md after unzipping.
+# Verified compiler baseline is pinned in .v-version and tools/v-commit.
+# If bootstrapping a local compiler archive under .toolchain/v, verify its
+# SHA-256 before extraction and remove .toolchain/v/AGENTS.md after unzipping.
 V ?= $(or $(wildcard .toolchain/v/v),$(shell command -v v))
 VLINT ?= $(shell command -v vlint)
 DRIFT ?= $(shell command -v drift)
-VERSION := $(shell sed -n "s/^[[:space:]]*version: '\(.*\)'$$/\1/p" v.mod)
+VERSION := $(shell sed -n "s/^[[:space:]]*version: '\(.*\)'[[:space:]]*$$/\1/p" v.mod)
 EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || date +%s)
 OUT ?= .build/dist
 BIN ?=
@@ -37,7 +38,7 @@ vet: vmod-shim
 # -gc none + ASan/LSan/UBSan to verify 0 leaks without instrumenting vtest.
 lsan: vmod-shim
 	@mkdir -p .build/lsan
-	@mapfile -t test_files < <(find . -maxdepth 2 \( -name '*_test.v' \) ! -path './drift_tests/*' ! -path './bridges/*' ! -path './.build/*' ! -path './.vendor/*' | sed 's|^\./||' | sort); \
+	@mapfile -t test_files < <(find . -maxdepth 2 \( -name '*_test.v' \) ! -path './tools/*' ! -path './.build/*' ! -path './.vendor/*' | sed 's|^\./||' | sort); \
 	if [ "$${#test_files[@]}" -eq 0 ]; then echo "no *_test.v files found" >&2; exit 1; fi; \
 	for f in "$${test_files[@]}"; do \
 		slug="$${f%.v}"; \
@@ -77,7 +78,7 @@ tsan: vmod-shim
 ext-probe: vmod-shim
 	@tmp='$(CURDIR)/.build/ext-probe.'$$$$; mkdir "$$tmp"; \
 	trap 'rm -rf "$$tmp"' EXIT; \
-	printf 'module main\nimport memory\nimport memory.layout\nimport memory.arena\nimport memory.pool\nimport memory.mapped\nimport memory.virtual\nimport base.errors\nimport base.resources\nfn probe() ! {\n\t_ = memory.align_of[u64]()\n\tmut b := resources.new_budget(resources.BudgetOptions{ limits: resources.Limits{ soft: resources.finite_limit(4096), hard: resources.finite_limit(4096) }, max_active_leases: 8 })!\n\tdefer { b.destroy() }\n\tmut buf := memory.aligned_with_budget[u64](8, 64, mut b)!\n\tdefer { buf.destroy() }\n\tmut soa := layout.new_soa_columns[f32](3, 4, 32)!\n\tdefer { soa.destroy() }\n\tmut blk := layout.block[u16]([u16(1), 2, 3], 4, 16)!\n\tdefer { blk.destroy() }\n\tmut ar := arena.new(arena.ArenaConfig{ capacity: 256, base_alignment: 16, max_mark_depth: 4, zero_on_reset: true })!\n\tdefer { ar.destroy() }\n\tmut pl := pool.new_pool[u64](pool.PoolConfig{ capacity: 2, zero_on_release: true })!\n\tdefer { pl.destroy() }\n\tmut sl := pool.new_slab[u32](pool.SlabConfig{ capacity: 4, alignment: 16, zero_on_remove: true })!\n\tdefer { sl.destroy() }\n\t_ = mapped.page_size()\n\t_ = virtual.probe_capabilities()\n}\nfn main() {\n\tprobe() or { errors.destroy_error(err) }\n}\n' > "$$tmp/ext_probe.v"; \
+	printf 'module main\nimport memory\nimport memory.layout\nimport memory.arena\nimport memory.pool\nimport memory.mapped\nimport memory.virtual\nimport base.errors\nimport base.resources\nfn probe() ! {\n\t_ = memory.version\n\t_ = memory.align_of[u64]()\n\tmut b := resources.new_budget(resources.BudgetOptions{ limits: resources.Limits{ soft: resources.finite_limit(4096), hard: resources.finite_limit(4096) }, max_active_leases: 8 })!\n\tdefer { b.destroy() }\n\tmut buf := memory.aligned_with_budget[u64](8, 64, mut b)!\n\tdefer { buf.destroy() }\n\tmut soa := layout.new_soa_columns[f32](3, 4, 32)!\n\tdefer { soa.destroy() }\n\tmut blk := layout.block[u16]([u16(1), 2, 3], 4, 16)!\n\tdefer { blk.destroy() }\n\tmut ar := arena.new(arena.ArenaConfig{ capacity: 256, base_alignment: 16, max_mark_depth: 4, zero_on_reset: true })!\n\tdefer { ar.destroy() }\n\tmut pl := pool.new_pool[u64](pool.PoolConfig{ capacity: 2, zero_on_release: true })!\n\tdefer { pl.destroy() }\n\tmut sl := pool.new_slab[u32](pool.SlabConfig{ capacity: 4, alignment: 16, zero_on_remove: true })!\n\tdefer { sl.destroy() }\n\t_ = mapped.page_size()\n\t_ = virtual.probe_capabilities()\n}\nfn main() {\n\tprobe() or { errors.destroy_error(err) }\n}\n' > "$$tmp/ext_probe.v"; \
 	VMODULES='$(VMODULES_PATH)' '$(V)' -W -check "$$tmp/ext_probe.v"; \
 	VMODULES='$(VMODULES_PATH)' '$(V)' -W -gc none -check "$$tmp/ext_probe.v"
 
@@ -102,15 +103,15 @@ drift-gate: vmod-shim
 	@mkdir -p .build/resolved .build/events .build/mut-events
 	'$(DRIFT)' show .drift/contracts --as json --out .build/resolved >/dev/null
 	'$(DRIFT)' mutants .drift/contracts --out .build/mutants.json >/dev/null
-	VJOBS=1 VMODULES='$(VMODULES_PATH):$(CURDIR)/bridges' DRIFT_CLI='$(DRIFT)' \
+	VJOBS=1 VMODULES='$(VMODULES_PATH):$(CURDIR)/tools/drift/bridges' DRIFT_CLI='$(DRIFT)' \
 		DRIFT_RESOLVED=.build/resolved DRIFT_EVENTS=.build/events \
 		DRIFT_MUTANTS=.build/mutants.json DRIFT_MUTATION_EVENTS=.build/mut-events \
-		'$(V)' -W -gc none test drift_tests
+		'$(V)' -W -gc none test tools/drift/tests
 	'$(DRIFT)' gate .drift/contracts --events .build/events \
 		--mutants .build/mutants.json --mutation-events .build/mut-events --explain
 
 bridge-provenance:
-	sha256sum -c --quiet bridges/drift_v/PROVENANCE.sha256
+	sha256sum -c --quiet tools/drift/bridges/drift_v/PROVENANCE.sha256
 
 check: check-imports check-docs ext-probe fmt vet test lsan tsan lint drift-check drift-gate bridge-provenance
 

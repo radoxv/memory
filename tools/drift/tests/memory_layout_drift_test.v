@@ -265,7 +265,7 @@ fn test_memory_layout_contract() ! {
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'memory-layout'
-		test:     'drift_tests.memory_layout_drift_test#test_memory_layout_contract'
+		test:     'tools.drift.tests.memory_layout_drift_test#test_memory_layout_contract'
 		cases:    cases
 	}, fn (mut ctx drift_v.DriftContext) ! {
 		for cid in ctx.cases {

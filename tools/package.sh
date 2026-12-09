@@ -52,8 +52,7 @@ else
         cp -- v.mod "$payload/"
         if [ -f "$name.v" ]; then
             cp -- "$name.v" "$payload/"
-            find . \( -path './.*' -o -name '.package-*' -o -path ./bridges \
-                -o -path ./drift_tests -o -path ./tools -o -path ./ci -o -path ./dist \) -prune \
+            find . \( -path './.*' -o -name '.package-*' -o -path ./tools -o -path ./dist \) -prune \
                 -o -type f -name '*.v' ! -name '*_test.v' ! -path "./$name.v" \
                 -exec cp --parents -t "$payload" -- {} +
         elif [ -d "$name" ]; then

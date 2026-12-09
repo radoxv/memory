@@ -8,7 +8,7 @@ from verify_drift import verified_cli
 
 ROOT = Path(__file__).resolve().parents[1]
 UP = ROOT / '.vendor/drift'
-REV = (ROOT / '.drift-revision').read_text(encoding='utf-8').strip()
+REV = (ROOT / 'tools/drift/revision').read_text(encoding='utf-8').strip()
 
 
 def run(*args, cwd=ROOT):

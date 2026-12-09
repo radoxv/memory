@@ -35,7 +35,8 @@ SHA256_HEX_RE = re.compile(r'^[0-9a-f]{64}$')
 CODE_OR_POLICY_PATTERNS = (
     re.compile(r'\.v$'),
     re.compile(r'^v\.mod$'),
-    re.compile(r'^\.v-(version|commit)$'),
+    re.compile(r'^\.v-version$'),
+    re.compile(r'^tools/v-commit$'),
     re.compile(r'^Makefile$'),
     re.compile(r'^vlint\.toml$'),
     re.compile(r'^\.drift/contracts/.*\.toml$'),

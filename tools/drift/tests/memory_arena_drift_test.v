@@ -348,7 +348,7 @@ fn test_memory_arena_contract() ! {
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'memory-arena'
-		test:     'drift_tests.memory_arena_drift_test#test_memory_arena_contract'
+		test:     'tools.drift.tests.memory_arena_drift_test#test_memory_arena_contract'
 		cases:    cases
 	}, fn (mut ctx drift_v.DriftContext) ! {
 		for cid in ctx.cases {
