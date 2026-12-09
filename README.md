@@ -1,7 +1,10 @@
 # memory
 
+[![CI](https://github.com/radoxv/memory/actions/workflows/ci.yml/badge.svg)](https://github.com/radoxv/memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![V 0.5.3](https://img.shields.io/badge/V-0.5.3-5d87bf.svg)
+[![6 modules](https://img.shields.io/badge/modules-6-2ea44f.svg)](#modules)
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-rad--ox-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/rad-ox)
 
 Explicit-lifetime memory primitives for **V**: aligned buffers, borrowed views,
 bounded arenas and pools, data-oriented layouts, and OS-backed memory.
@@ -22,6 +25,13 @@ Module {
 	version: '0.1.0'
 	dependencies: ['https://github.com/radoxv/memory', 'https://github.com/radoxv/base']
 }
+```
+
+Or install directly into `VMODULES`:
+
+```sh
+v install https://github.com/radoxv/base
+v install https://github.com/radoxv/memory
 ```
 
 ## Quick Start
@@ -103,10 +113,31 @@ Toolchain: **V 0.5.3**, **`vlint` 0.2.1**, and **DRIFT 0.14.1**
 or check it out as a sibling named `base`.
 
 ```sh
+export V_C_ERROR_BUG_REPORT_DISABLED=1
 make check   # imports, docs and Quick Start, external probe, fmt, vet, tests,
              # ASan/LSan/UBSan, TSan, lint, DRIFT with mutants, bridge provenance
 make package # source archive and SHA256SUMS in .build/dist
 ```
+
+<details>
+<summary>Individual verification targets</summary>
+
+```sh
+make check-imports     # enforce acyclic DAG and strict base + vlib allow-list
+make check-docs        # verify version parity, Markdown links, DRIFT counts, and Quick Start V snippet
+make ext-probe         # verify external VMODULES consumer imports (GC default and -gc none)
+make fmt               # verify V formatting
+make vet               # reject any v vet diagnostic
+make test              # run all 12 unit/law suites + example (GC default)
+make lsan              # run all test suites + example under -gc none + ASan/LSan/UBSan (0 leaks)
+make tsan              # run allocator and pool concurrency suites under -gc none + ThreadSanitizer (0 races)
+make lint              # run vlint policy check (gc_none = true, v_version = 0.5.3)
+make drift-check       # validate .drift/ config, profile, and 6 approved contracts
+make drift-gate        # execute tools/drift/tests/ bridge suite + contract mutants and run drift gate
+make bridge-provenance # verify SHA-256 digests of vendored tools/drift/bridges/drift_v
+```
+
+</details>
 
 [Organization CI](https://github.com/radoxv/.github) runs documentation checks,
 native Linux and Windows tests, and Linux sanitizer and lint checks.
@@ -114,10 +145,12 @@ native Linux and Windows tests, and Linux sanitizer and lint checks.
 the allocator and pool concurrency suites. The local DRIFT gate is separate
 from ordinary CI.
 
-## Community
+## Community & Support
 
 - [Contributing](https://github.com/radoxv/.github/blob/main/CONTRIBUTING.md) · [Code of Conduct](https://github.com/radoxv/.github/blob/main/CODE_OF_CONDUCT.md)
 - [Support](https://github.com/radoxv/.github/blob/main/SUPPORT.md) · [Security reporting](.github/SECURITY.md) · [Changelog](CHANGELOG.md)
-- [Sponsor development](https://github.com/sponsors/rad-ox)
+- Sponsor development on GitHub Sponsors: [rad-ox](https://github.com/sponsors/rad-ox)
 
-Released under the [MIT License](LICENSE).
+## License
+
+MIT License ([`LICENSE`](LICENSE)).
