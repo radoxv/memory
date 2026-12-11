@@ -150,6 +150,9 @@ fn check_aligned_buffer_ops(mut ab AlignedBuffer[u8]) ! {
 fn test_buffer_and_aligned_buffer() ! {
 	// Zero-value Buffer fails closed.
 	mut zero_buf := unsafe { &Buffer[u8](voidptr(vcalloc(int(sizeof(Buffer[u8]))))) }
+	if zero_buf == unsafe { nil } {
+		panic('test buffer allocation failed')
+	}
 	assert !zero_buf.is_valid()
 	assert zero_buf.is_empty()
 	assert zero_buf.len() == 0
@@ -186,10 +189,16 @@ fn test_buffer_and_aligned_buffer() ! {
 	}
 
 	mut buf := unsafe { &Buffer[u8](voidptr(vcalloc(int(sizeof(Buffer[u8]))))) }
+	if buf == unsafe { nil } {
+		panic('test buffer allocation failed')
+	}
 	unsafe {
 		*buf = buffer[u8](64)!
 	}
 	mut cloned := unsafe { &Buffer[u8](voidptr(vcalloc(int(sizeof(Buffer[u8]))))) }
+	if cloned == unsafe { nil } {
+		panic('test buffer allocation failed')
+	}
 	unsafe {
 		*cloned = buf.clone()!
 	}
@@ -219,12 +228,18 @@ fn test_buffer_and_aligned_buffer() ! {
 	}
 
 	mut ab := unsafe { &AlignedBuffer[u8](voidptr(vcalloc(int(sizeof(AlignedBuffer[u8]))))) }
+	if ab == unsafe { nil } {
+		panic('test aligned buffer allocation failed')
+	}
 	unsafe {
 		*ab = aligned[u8](100, 64)!
 	}
 	check_aligned_buffer_ops(mut ab)!
 
 	mut ab_clone := unsafe { &AlignedBuffer[u8](voidptr(vcalloc(int(sizeof(AlignedBuffer[u8]))))) }
+	if ab_clone == unsafe { nil } {
+		panic('test aligned buffer allocation failed')
+	}
 	unsafe {
 		*ab_clone = ab.clone()!
 	}
@@ -234,6 +249,9 @@ fn test_buffer_and_aligned_buffer() ! {
 	unsafe { free(ab_clone) }
 
 	mut moved := unsafe { &Buffer[u8](voidptr(vcalloc(int(sizeof(Buffer[u8]))))) }
+	if moved == unsafe { nil } {
+		panic('test buffer allocation failed')
+	}
 	unsafe {
 		*moved = ab.into_buffer()!
 	}
@@ -306,6 +324,9 @@ fn check_aligned_views(mut ab AlignedBuffer[u8]) ! {
 	mut mv := ab.as_mut_view()!
 	mut left, right_val := mv.split_at_mut(8)!
 	mut right := unsafe { &MutView[u8](voidptr(vcalloc(int(sizeof(MutView[u8]))))) }
+	if right == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	unsafe {
 		*right = right_val
 	}
@@ -316,7 +337,7 @@ fn check_aligned_views(mut ab AlignedBuffer[u8]) ! {
 }
 
 fn check_copy_alias_policies(mut b Buffer[u8]) ! {
-	samples := [u8(10), 20, 30, 40, 50, 60]
+	samples := [u8(10), 20, 30, 40, 50, 60]!
 	for i, s in samples {
 		b.set(i, s)!
 	}
@@ -340,7 +361,7 @@ fn check_copy_alias_policies(mut b Buffer[u8]) ! {
 
 	copied := src_fwd.copy_into(mut dst_fwd, .allow_overlap)!
 	assert copied == 4
-	expected_fwd := [u8(10), 10, 20, 30, 40, 60]
+	expected_fwd := [u8(10), 10, 20, 30, 40, 60]!
 	for i, e in expected_fwd {
 		assert (b.at(i)!) == e
 	}
@@ -351,7 +372,7 @@ fn check_copy_alias_policies(mut b Buffer[u8]) ! {
 	src_rev := b.view(2, 6)!
 	mut dst_rev := b.mut_view(1, 5)!
 	_ = dst_rev.copy_from(src_rev, .allow_overlap)!
-	expected_rev := [u8(10), 30, 40, 50, 60, 60]
+	expected_rev := [u8(10), 30, 40, 50, 60, 60]!
 	for i, e in expected_rev {
 		assert (b.at(i)!) == e
 	}
@@ -359,11 +380,6 @@ fn check_copy_alias_policies(mut b Buffer[u8]) ! {
 	empty_sub := b.view(3, 3)!
 	empty_copied := empty_sub.copy_into(mut dst_rev, .forbid_overlap)!
 	assert empty_copied == 0
-	unsafe {
-		samples.free()
-		expected_fwd.free()
-		expected_rev.free()
-	}
 }
 
 fn test_views_and_copy_alias_policies() ! {
@@ -464,6 +480,9 @@ fn check_budgeted_allocator(mut parent resources.Budget, mut ba Allocator) ! {
 
 fn test_allocator_ceiling_cross_owner_late_close_budget_and_custom() ! {
 	mut a := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if a == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
 	unsafe {
 		*a = new_heap_allocator(AllocatorConfig{
 			max_bytes:       128
@@ -472,6 +491,9 @@ fn test_allocator_ceiling_cross_owner_late_close_budget_and_custom() ! {
 		})!
 	}
 	mut other := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if other == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
 	unsafe {
 		*other = new_heap_allocator(AllocatorConfig{
 			max_bytes:       256
@@ -488,6 +510,9 @@ fn test_allocator_ceiling_cross_owner_late_close_budget_and_custom() ! {
 
 	// Budgeted allocator survives parent budget destroy().
 	mut parent := unsafe { &resources.Budget(voidptr(vcalloc(int(sizeof(resources.Budget))))) }
+	if parent == unsafe { nil } {
+		panic('test budget allocation failed')
+	}
 	unsafe {
 		*parent = resources.new_budget(resources.BudgetOptions{
 			limits:            resources.Limits{
@@ -498,6 +523,9 @@ fn test_allocator_ceiling_cross_owner_late_close_budget_and_custom() ! {
 		})!
 	}
 	mut ba := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if ba == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
 	unsafe {
 		*ba = new_budgeted_allocator(AllocatorConfig{
 			max_bytes:       128
@@ -513,7 +541,13 @@ fn test_allocator_ceiling_cross_owner_late_close_budget_and_custom() ! {
 
 	// Custom allocator fault-injection & zero-initialization.
 	mut harness := unsafe { &CustomAllocHarness(voidptr(vcalloc(int(sizeof(CustomAllocHarness))))) }
+	if harness == unsafe { nil } {
+		panic('test harness allocation failed')
+	}
 	mut ca := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if ca == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
 	unsafe {
 		*ca = new_custom_allocator(AllocatorConfig{
 			max_bytes:       256
@@ -527,6 +561,9 @@ fn test_allocator_ceiling_cross_owner_late_close_budget_and_custom() ! {
 	}
 
 	mut c1 := unsafe { &Allocation(voidptr(vcalloc(int(sizeof(Allocation))))) }
+	if c1 == unsafe { nil } {
+		panic('test allocation handle allocation failed')
+	}
 	unsafe {
 		*c1 = ca.alloc(32, 32)!
 	}
@@ -571,7 +608,13 @@ fn alloc_worker(a_in &Allocator, mut wg sync.WaitGroup, tid int, res_in &WorkerR
 	mut a := unsafe { a_in }
 	mut res := unsafe { res_in }
 	mut blk := unsafe { &Allocation(voidptr(vcalloc(int(sizeof(Allocation))))) }
+	if blk == unsafe { nil } {
+		panic('test allocation handle allocation failed')
+	}
 	mut mv := unsafe { &MutView[u8](voidptr(vcalloc(int(sizeof(MutView[u8]))))) }
+	if mv == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	defer {
 		unsafe {
 			free(mv)
@@ -630,6 +673,9 @@ fn alloc_worker(a_in &Allocator, mut wg sync.WaitGroup, tid int, res_in &WorkerR
 
 fn test_allocator_concurrent_conservation() ! {
 	mut a := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if a == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
 	unsafe {
 		*a = new_heap_allocator(AllocatorConfig{
 			max_bytes:       4096
@@ -703,7 +749,13 @@ fn close_alloc_worker(blk_in &Allocation, mut wg sync.WaitGroup) {
 
 fn test_allocator_reserved_bytes_during_inflight_free() ! {
 	mut h := unsafe { &PauseFreeHarness(voidptr(vcalloc(int(sizeof(PauseFreeHarness))))) }
+	if h == unsafe { nil } {
+		panic('test harness allocation failed')
+	}
 	mut ca := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if ca == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
 	unsafe {
 		*ca = new_custom_allocator(AllocatorConfig{
 			max_bytes:       64
@@ -717,6 +769,9 @@ fn test_allocator_reserved_bytes_during_inflight_free() ! {
 	}
 
 	mut blk := unsafe { &Allocation(voidptr(vcalloc(int(sizeof(Allocation))))) }
+	if blk == unsafe { nil } {
+		panic('test allocation handle allocation failed')
+	}
 	unsafe {
 		*blk = ca.alloc(48, 16)!
 	}
@@ -773,6 +828,13 @@ fn close_slice_worker(allocs_in &Allocation, start int, count int, mut wg sync.W
 
 fn test_allocator_destroy_races_with_active_release() ! {
 	mut a := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if a == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
+	defer {
+		a.destroy()
+		unsafe { free(a) }
+	}
 	unsafe {
 		*a = new_heap_allocator(AllocatorConfig{
 			max_bytes:       4096
@@ -781,6 +843,12 @@ fn test_allocator_destroy_races_with_active_release() ! {
 		})!
 	}
 	mut allocs := []Allocation{cap: 8}
+	defer {
+		for i := 0; i < allocs.len; i++ {
+			allocs[i].close()
+		}
+		unsafe { allocs.free() }
+	}
 	for _ in 0 .. 8 {
 		allocs << a.alloc(64, 16)!
 	}
@@ -797,9 +865,7 @@ fn test_allocator_destroy_races_with_active_release() ! {
 	th1.wait()
 	th2.wait()
 	unsafe {
-		allocs.free()
 		free(wg)
-		free(a)
 	}
 }
 

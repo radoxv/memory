@@ -29,7 +29,7 @@ V does not provide static affine/move-only borrow checking or automatic RAII des
    - Views derived from `Arena` / `Scratch` / `Region` must not be used after `reset()`, `reset_to(mark)` (if allocated after `mark`), `close()`, or `destroy()`.
    - Views derived from `BufferLease` (`as_view()`, `as_mut_view()`) must not be held across `lease.close()`.
    - Views and `PageView` derived from `Mapping` or `VirtualRegion` must not be used after `close()` / `destroy()`.
-   - Because `View[T]`, `MutView[T]`, and `PageView` are zero-overhead non-owning pointers without runtime generation tags, using any view after owner release is undefined behavior (not a fail-closed error) and violates `vlint` `VL044` (`owner-free-invalidates-slice-view`).
+   - Because `View[T]`, `MutView[T]`, and `PageView` are zero-overhead non-owning pointers without runtime generation tags, using any view after owner release is undefined behavior (not a fail-closed error) and violates `mem-view-owner-free-uaf`.
 
 ### B. Arena Use-After-Reset, Bounded Mark Stack & Region Reentrancy
 1. `Arena` is thread-confined by contract (not thread-safe). Unique process-wide `arena_id` is assigned via `sync.stdatomic` (never reusing freed heap addresses).
@@ -38,7 +38,7 @@ V does not provide static affine/move-only borrow checking or automatic RAII des
 4. `a.reset_to(m)` validates in O(1): `m.is_valid()`, `m.arena_id == a.id`, `m.gen == a.gen`, `0 <= m.depth < mark_stack.len`, `mark_stack[m.depth].seq == m.seq`, `mark_stack[m.depth].offset == m.off`, and `m.off <= a.offset`. On success, it consumes `m` and pops all descendant marks (`mark_stack` truncated to `m.depth`), keeping ancestor marks (`0 .. m.depth - 1`) valid while permanently invalidating `m` and any rewound-branch descendant marks!
 5. `Scratch.clone_bytes(view)` explicitly allocates an independent heap-owned `memory.Buffer[u8]` before `scratch.reset()`.
 6. `Region.close()` transitions `.open -> .closing` **before** executing non-memory finalizers in strict **reverse registration order (LIFO)**. During `.closing`, reentrant `close()` and `destroy()` are safe no-ops, `alloc_*` and `defer_cleanup` fail with `err_closed`, and pre-existing arena bytes remain readable for finalizers. Once callbacks complete, `close()` resets the arena and transitions to `.closed`. Always call `Region.destroy()` under `-gc none` to release backing memory.
-7. **`vlib/arena` interoperability (`vlint` VL040/VL041):** `memory.arena.Arena` does not hook the thread-local V allocator and does not expose `push()`/`pop()`. Callers who combine `memory` with V's `vlib/arena` must still obey `VL040` and `VL041`.
+7. **`vlib/arena` interoperability:** `memory.arena.Arena` does not hook the thread-local V allocator and does not expose `push()`/`pop()`. Callers who combine `memory` with V's `vlib/arena` must still obey `mem-arena-protocol-hazard` and `mem-arena-reset-uaf`.
 
 ### C. Ref-Counted Handles (`Allocator`/`Allocation`, `Pool[T]`/`Lease[T]`, `BufferPool`/`BufferLease`)
 Mirroring `base.resources.Budget` / `Lease`:
@@ -78,17 +78,18 @@ Mirroring `base.resources.Budget` / `Lease`:
 
 ---
 
-## 4. `vlint` (`VL001`–`VL046`) Compliance Invariants
+## 4. `vlint` Policy v2 Compliance Invariants
 
-`vlint.toml` enforces `gc_none = true`, `v_version = "0.5.3"`, and treats `VL040`–`VL044` as hard errors:
-- **`VL002` / `VL003` / `VL009`:** No hidden string/slice allocations or unbounded `<<` growth in loops; pre-size capacities upfront.
-- **`VL005` / `VL031`:** Never redeclare `vlib`-owned `C.*` symbols (`C.mmap`, `C.munmap`, `C.msync`, `C.sysconf`, `C.fstat`, `C.ftruncate`, `C.access`, `C.CreateFileW`, etc.); use exact C ABI integer widths (`i32`/`u32`/`uint`/`i64`).
-- **`VL006`:** Every `or {}` block handling an owned `IError` either propagates it or frees it via `errors.destroy_error(err)` / `unsafe { err.free() }`.
-- **`VL016` / `VL032` / `VL033` / `VL034`:** Backing buffers free raw storage via `unsafe { free(raw_base) }` without deep-freeing borrowed elements.
-- **`VL040` / `VL041`:** Explicit bounded `memory.arena` protocol avoids unbalanced global hooks; all tests/examples consume arena views strictly before `reset()` / `destroy()`.
-- **`VL042`:** No `-prod`-erased `assert` relied upon for bounds safety; all public indexing enforces explicit runtime bounds checks returning `err_out_of_bounds`.
-- **`VL043`:** All constant alignment calls pass positive powers of two; runtime alignments are validated by `memory.is_power_of_two`.
-- **`VL044`:** No borrowed `View` / `MutView` / `PageView` / raw slice is ever used or returned after owner `destroy()` / `close()`.
+`vlint.toml` enforces `gc_none = true` and `v_version = "0.5.3"`. Error-level rules include:
+- **`mem-loop-alloc`, `mem-append-uncapped-alloc`, `mem-loop-clone-alloc`:** Avoid hidden string/slice allocations and unbounded `<<` growth in loops; pre-size capacities.
+- **`ffi-c-fn-vlib-conflict`, `ffi-int-ptr-abi`:** Never redeclare `vlib`-owned `C.*` symbols; use exact C ABI integer widths (`i32`/`u32`/`uint`/`i64`).
+- **`mem-or-err-leak`:** Propagate an owned `IError` or release it according to its ownership, normally via `errors.destroy_error(err)`.
+- **`mem-vcalloc-unchecked`, `mem-error-return-leak`:** Check allocation results for nil and roll back owned allocations and leases if initialization fails.
+- **`mem-typed-array-uaf`, `mem-push-free-uaf`, `mem-borrowed-slice-uaf`, `mem-elem-deep-free-uaf`:** Free raw backing storage without deep-freeing borrowed elements.
+- **`mem-arena-protocol-hazard`, `mem-arena-reset-uaf`:** Avoid unbalanced global hooks and consume arena views before `reset()` or `destroy()`.
+- **`mem-direct-array-oob`:** Do not rely on `assert` for bounds safety; public indexing checks bounds at runtime.
+- **`ffi-const-align-abi`:** Pass positive powers of two at constant alignment call sites; validate runtime alignment with `memory.is_power_of_two`.
+- **`mem-view-owner-free-uaf`:** Do not use or return a borrowed view or raw slice after the owner is destroyed or closed.
 
 ### Pinned V 0.5.3 `-gc none` Escape-Analysis Note
 In V 0.5.3 (`vlib/v/transform/call_provenance_borrow.v`), unwrapping a narrow-scalar Result (`!u8`, `!u16`, `!i32`, `!bool`) inside the same function body that owns stack-allocated resource structs (`AlignedBuffer`, `Arena`, `Pool`, `Padded`) can activate `preserve_call_provenance` and cause the compiler to heap-promote (`memdup`) those local struct wrappers without freeing them under `-gc none`. To keep `-gc none` builds strictly 0-leak under LSan, isolate narrow-scalar `!u8`/`!bool` Result checks in helper functions taking `mut T` / `&T` parameters (as demonstrated in `examples/basic/main.v` and `memory_test.v`).

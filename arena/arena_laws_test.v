@@ -36,7 +36,13 @@ fn test_law_boundedness_and_alignment_monotonicity() ! {
 			max_mark_depth: 8
 			zero_on_reset:  true
 		})!
+		defer {
+			a.destroy()
+		}
 		mut spans := []LiveSpan{cap: 256}
+		defer {
+			unsafe { spans.free() }
+		}
 
 		for step := 0; step < 200; step++ {
 			al := aligns[int(rng.next() % u64(aligns.len))]
@@ -87,10 +93,6 @@ fn test_law_boundedness_and_alignment_monotonicity() ! {
 			assert a.used_bytes() <= a.capacity_bytes(), 'seed=${seed} step=${step}'
 			assert a.used_bytes() + a.remaining_bytes() == a.capacity_bytes(), 'seed=${seed} step=${step}'
 		}
-
-		spans.clear()
-		unsafe { spans.free() }
-		a.destroy()
 	}
 }
 
@@ -109,6 +111,13 @@ fn test_law_mark_stack_and_branch_invalidation_oracle() ! {
 			s: seed
 		}
 		mut a := unsafe { &Arena(voidptr(vcalloc(int(sizeof(Arena))))) }
+		if a == unsafe { nil } {
+			panic('test arena allocation failed')
+		}
+		defer {
+			a.destroy()
+			unsafe { free(a) }
+		}
 		unsafe {
 			*a = new(ArenaConfig{
 				capacity:       cap
@@ -120,6 +129,12 @@ fn test_law_mark_stack_and_branch_invalidation_oracle() ! {
 
 		mut oracle_stack := []OracleMark{cap: max_depth}
 		mut stale_marks := []Mark{cap: 512}
+		defer {
+			unsafe {
+				oracle_stack.free()
+				stale_marks.free()
+			}
+		}
 		mut oracle_gen := u64(0)
 
 		for step := 0; step < 300; step++ {
@@ -199,11 +214,6 @@ fn test_law_mark_stack_and_branch_invalidation_oracle() ! {
 
 			assert a.mark_depth() == oracle_stack.len, 'seed=${seed} step=${step}'
 		}
-
-		unsafe { oracle_stack.free() }
-		unsafe { stale_marks.free() }
-		a.destroy()
-		unsafe { free(a) }
 	}
 }
 
@@ -232,6 +242,17 @@ fn test_law_region_lifo_finalizer_order() ! {
 	seed := u64(max_fin)
 	for step := 0; step <= max_fin; step++ {
 		count := step
+		mut log := unsafe { &LawFinalizerLog(voidptr(vcalloc(int(sizeof(LawFinalizerLog))))) }
+		if log == unsafe { nil } {
+			panic('test finalizer log allocation failed')
+		}
+		mut args := []LawFinalizerArg{cap: max_fin}
+		defer {
+			unsafe {
+				args.free()
+				free(log)
+			}
+		}
 		mut r := new_region(RegionConfig{
 			arena:          ArenaConfig{
 				capacity:       512
@@ -241,9 +262,9 @@ fn test_law_region_lifo_finalizer_order() ! {
 			}
 			max_finalizers: max_fin
 		})!
-
-		mut log := unsafe { &LawFinalizerLog(voidptr(vcalloc(int(sizeof(LawFinalizerLog))))) }
-		mut args := []LawFinalizerArg{cap: max_fin}
+		defer {
+			r.destroy()
+		}
 		for i := 0; i < count; i++ {
 			args << LawFinalizerArg{
 				id:  i
@@ -267,9 +288,6 @@ fn test_law_region_lifo_finalizer_order() ! {
 		r.close()
 		assert log.len == count, 'seed=${seed} step=${step}'
 
-		unsafe { args.free() }
 		r.destroy()
-		r.destroy()
-		unsafe { free(log) }
 	}
 }

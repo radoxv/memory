@@ -70,6 +70,6 @@ Before adding or changing a public symbol:
 - [ ] Native V/`vlib` option considered first; any new type justifies its gap.
 - [ ] Zero value and `.unset` policies fail closed; alignment, bounds, and metadata/payload overflow are rejected cleanly.
 - [ ] Mutation preserves observable state on error (error atomicity).
-- [ ] Ownership, borrowing, view lifetime, and `-gc none` cleanup (`close`/`destroy`) are explicit and verified with `make lsan` (0 leaks) and `make lint` (`VL001`–`VL046`).
+- [ ] Ownership, borrowing, view lifetime, and `-gc none` cleanup (`close`/`destroy`) are explicit and verified with `make lsan` (0 leaks) and `make lint` (vlint policy v2).
 - [ ] External and internal import DAG stays acyclic (`make check-imports`) with `radoxv/base` as the sole external runtime dependency.
 - [ ] Unit tests, law tests, module docs (`docs/modules/*.md`), and DRIFT contracts are updated consistently.

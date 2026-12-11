@@ -448,6 +448,9 @@ fn pool_worker(p_in &Pool[u64], mut shared PoolConcurrencyShared, worker_id u64,
 fn test_pool_concurrent_contention() ! {
 	num_workers := 4
 	mut p := unsafe { &Pool[u64](voidptr(vcalloc(int(sizeof(Pool[u64]))))) }
+	if p == unsafe { nil } {
+		panic('test pool allocation failed')
+	}
 	unsafe {
 		*p = new_pool[u64](PoolConfig{
 			capacity:        num_workers
@@ -455,6 +458,9 @@ fn test_pool_concurrent_contention() ! {
 		})!
 	}
 	mut shared := unsafe { &PoolConcurrencyShared(voidptr(vcalloc(int(sizeof(PoolConcurrencyShared))))) }
+	if shared == unsafe { nil } {
+		panic('test shared state allocation failed')
+	}
 	defer {
 		p.destroy()
 		unsafe {
@@ -590,6 +596,9 @@ fn test_buffer_pool_config_and_errors() {
 fn test_buffer_pool_spill_views_rw_and_zeroization() {
 	c_spill := [SizeClass{ block_size: 16, count: 1 }, SizeClass{ block_size: 64, count: 2 }]
 	mut bp := unsafe { &BufferPool(voidptr(vcalloc(int(sizeof(BufferPool))))) }
+	if bp == unsafe { nil } {
+		panic('test buffer pool allocation failed')
+	}
 	unsafe {
 		*bp = new_buffer_pool(BufferPoolConfig{
 			classes:         c_spill
@@ -607,6 +616,9 @@ fn test_buffer_pool_spill_views_rw_and_zeroization() {
 	}
 
 	mut l1 := unsafe { &BufferLease(voidptr(vcalloc(int(sizeof(BufferLease))))) }
+	if l1 == unsafe { nil } {
+		panic('test lease allocation failed')
+	}
 	unsafe {
 		*l1 = bp.acquire(10) or {
 			free(l1)
@@ -618,6 +630,9 @@ fn test_buffer_pool_spill_views_rw_and_zeroization() {
 		}
 	}
 	mut l2 := unsafe { &BufferLease(voidptr(vcalloc(int(sizeof(BufferLease))))) }
+	if l2 == unsafe { nil } {
+		panic('test lease allocation failed')
+	}
 	unsafe {
 		*l2 = bp.acquire(10) or {
 			l1.close()
@@ -669,6 +684,9 @@ fn test_buffer_pool_spill_views_rw_and_zeroization() {
 
 	// View alignment & mut view roundtrip (scoped before close!).
 	mut mv := unsafe { &memory.MutView[u8](voidptr(vcalloc(int(sizeof(memory.MutView[u8]))))) }
+	if mv == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	unsafe {
 		*mv = l2.as_mut_view() or {
 			free(mv)
@@ -709,6 +727,9 @@ fn test_buffer_pool_spill_views_rw_and_zeroization() {
 
 	// Verify zero_on_release scrubbed the spilled 64-byte slot before reuse.
 	mut l3 := unsafe { &BufferLease(voidptr(vcalloc(int(sizeof(BufferLease))))) }
+	if l3 == unsafe { nil } {
+		panic('test lease allocation failed')
+	}
 	unsafe {
 		*l3 = bp.acquire(64) or {
 			free(l3)
@@ -820,6 +841,9 @@ fn test_slab_multiword_bitmap_and_stale_cross_slab() {
 	}
 
 	mut s := unsafe { &Slab[u64](voidptr(vcalloc(int(sizeof(Slab[u64]))))) }
+	if s == unsafe { nil } {
+		panic('test slab allocation failed')
+	}
 	unsafe {
 		*s = new_slab[u64](SlabConfig{
 			capacity:       130
@@ -929,6 +953,9 @@ fn test_slab_multiword_bitmap_and_stale_cross_slab() {
 	unsafe { free(s) }
 
 	mut s2 := unsafe { &Slab[u64](voidptr(vcalloc(int(sizeof(Slab[u64]))))) }
+	if s2 == unsafe { nil } {
+		panic('test slab allocation failed')
+	}
 	unsafe {
 		*s2 = new_slab[u64](SlabConfig{
 			capacity:       130
@@ -1190,6 +1217,9 @@ fn test_buffer_pool_concurrent_stress() ! {
 		SizeClass{ block_size: 128, count: num_workers },
 	]
 	mut bp := unsafe { &BufferPool(voidptr(vcalloc(int(sizeof(BufferPool))))) }
+	if bp == unsafe { nil } {
+		panic('test buffer pool allocation failed')
+	}
 	unsafe {
 		*bp = new_buffer_pool(BufferPoolConfig{
 			classes:         classes
@@ -1204,6 +1234,9 @@ fn test_buffer_pool_concurrent_stress() ! {
 		classes.free()
 	}
 	mut shared := unsafe { &PoolConcurrencyShared(voidptr(vcalloc(int(sizeof(PoolConcurrencyShared))))) }
+	if shared == unsafe { nil } {
+		panic('test shared state allocation failed')
+	}
 	defer {
 		bp.destroy()
 		unsafe {

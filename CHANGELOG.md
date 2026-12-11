@@ -4,6 +4,8 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Adopt vlint policy v2 and make buffer and pool initialization roll back allocations and budget leases on error.
+
 ## 0.1.0 — 2026-12-09
 
 Initial open-source release under the MIT License.

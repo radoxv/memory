@@ -28,7 +28,7 @@ docs/
   config.toml                 # Area configuration
   profiles/memory-api@1.toml  # Typed domain profile
   contracts/memory-*.toml     # 6 owner-approved behavioural contracts
-vlint.toml                    # Fail-closed vlint policy (gc_none = true, v_version = "0.5.3", VL040-VL044 errors)
+vlint.toml                    # Fail-closed vlint policy v2 (gc_none = true, v_version = "0.5.3")
 examples/                     # Minimal compilable usage examples
 tools/                        # Dev-only scripts, pinned tools/v-commit, and tools/drift/ (bridge, tests, runners)
 ```
@@ -79,7 +79,7 @@ aligned_addr = (u64(raw_base) + align - 1) & ~(align - 1)
 This guarantees exact `aligned_addr % align == 0`, matching `free(raw_base)`, 0 platform `#flag` divergence, and 0 leaks under both default GC and `-gc none` + ASan/LSan/UBSan.
 
 ### D. Measured `vlib` Gaps Justifying New APIs
-1. **`memory.arena` vs `vlib/arena`:** `vlib/arena` installs a thread-local global allocator hook (`push()`/`pop()`) with unbounded chunk growth up to 4 MiB, no bounded ceiling, no `Mark` checkpoint rollback, no explicit per-allocation arbitrary alignment, and no non-memory finalizer `Region`. `memory.arena` provides explicit bounded bump allocation without hijacking the thread-local allocator, complements `vlib/arena`, and honors `vlint` VL040–VL041.
+1. **`memory.arena` vs `vlib/arena`:** `vlib/arena` installs a thread-local global allocator hook (`push()`/`pop()`) with unbounded chunk growth up to 4 MiB, no bounded ceiling, no `Mark` checkpoint rollback, no explicit per-allocation arbitrary alignment, and no non-memory finalizer `Region`. `memory.arena` provides explicit bounded bump allocation without hijacking the thread-local allocator, complements `vlib/arena`, and honors `mem-arena-protocol-hazard` and `mem-arena-reset-uaf`.
 2. **`memory.mapped` vs `vlib/os/mmap`:** `vlib/os.mmap_open` performs a TOCTOU `exists` + `file_size` + `open` sequence, returns a heap-allocated `&os.Mmap` whose `close()` does not free the struct under `-gc none`, leaks interpolated error strings and Windows `path.to_wide()` buffers under `-gc none`, lacks `.copy_on_write`, lacks range-checked read-only `View[u8]` and `PageView`, lacks `flush_range` and concurrent truncation verification (`verify_file_size`), and offers no explicit portable fallback mode.
 3. **`base.resources` integration:** Primary resource-owning surfaces (`Buffer`, `AlignedBuffer`, `Allocator`, `Arena`, `Scratch`, `Region`, `Pool`, `BufferPool`, `Mapping`, `VirtualRegion`) offer optional `*_with_budget(..., mut budget resources.Budget)` constructors that charge actual backing footprints and release leases on `destroy()`. Lightweight layout/slab containers (`memory.layout`, `Slab[T]`) stay directly composable without mandatory budget coupling.
 

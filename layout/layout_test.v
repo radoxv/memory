@@ -72,6 +72,9 @@ fn test_layout_from_size_align_and_layout_of() ! {
 
 fn test_compute_layout_and_array_layout() ! {
 	mut specs := []FieldSpec{cap: 3}
+	defer {
+		unsafe { specs.free() }
+	}
 	specs << FieldSpec{
 		size:  1
 		align: 1
@@ -85,8 +88,8 @@ fn test_compute_layout_and_array_layout() ! {
 		align: 2
 	}
 	mut l := compute_layout(specs)!
-	unsafe {
-		specs.free()
+	defer {
+		l.destroy()
 	}
 
 	assert l.is_valid()
@@ -340,12 +343,15 @@ fn test_block_layout_and_blocks() ! {
 
 	// Populated Blocks[u64] with partial tail.
 	mut items := []u64{cap: 6}
+	defer {
+		unsafe { items.free() }
+	}
 	for i in 1 .. 7 {
 		items << u64(i * 10)
 	}
 	mut b := block[u64](items, 4, 32)!
-	unsafe {
-		items.free()
+	defer {
+		b.destroy()
 	}
 	assert b.is_valid()
 	assert b.len() == 6
@@ -493,6 +499,9 @@ fn test_soa_columns_and_soa_layout() ! {
 
 	// SoaLayout tests.
 	mut col_specs := []ColumnSpec{cap: 2}
+	defer {
+		unsafe { col_specs.free() }
+	}
 	col_specs << ColumnSpec{
 		elem_size: 1
 		align:     1
@@ -502,8 +511,8 @@ fn test_soa_columns_and_soa_layout() ! {
 		align:     16
 	}
 	mut sl := new_soa_layout(col_specs, 5)!
-	unsafe {
-		col_specs.free()
+	defer {
+		sl.destroy()
 	}
 	assert sl.is_valid()
 	assert sl.column_count() == 2

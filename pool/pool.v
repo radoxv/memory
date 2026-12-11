@@ -522,7 +522,7 @@ mut:
 	req_len    u64
 }
 
-fn free_class_buckets(mut buckets []ClassBucket) {
+fn free_class_bucket_contents(mut buckets []ClassBucket) {
 	for i := 0; i < buckets.len; i++ {
 		if buckets[i].raw_base != unsafe { nil } {
 			unsafe { free(buckets[i].raw_base) }
@@ -537,9 +537,6 @@ fn free_class_buckets(mut buckets []ClassBucket) {
 		if buckets[i].free_stack.cap > 0 {
 			unsafe { buckets[i].free_stack.free() }
 		}
-	}
-	if buckets.cap > 0 {
-		unsafe { buckets.free() }
 	}
 }
 
@@ -557,7 +554,8 @@ fn release_buffer_pool_state(st_in &BufferPoolState) {
 	}
 	st.mtx.destroy()
 	unsafe { free(st.mtx) }
-	free_class_buckets(mut st.buckets)
+	free_class_bucket_contents(mut st.buckets)
+	unsafe { st.buckets.free() }
 	if st.has_budget_lease {
 		st.budget_lease.close()
 	}
@@ -603,7 +601,8 @@ fn init_buffer_pool_state(cfg BufferPoolConfig, has_budget bool, mut budget_leas
 	mut buckets := []ClassBucket{len: cfg.classes.len, cap: cfg.classes.len}
 	defer {
 		if !ok {
-			free_class_buckets(mut buckets)
+			free_class_bucket_contents(mut buckets)
+			unsafe { buckets.free() }
 			if has_budget {
 				budget_lease.close()
 			}
@@ -617,7 +616,10 @@ fn init_buffer_pool_state(cfg BufferPoolConfig, has_budget bool, mut budget_leas
 		if raw_base == unsafe { nil } {
 			return errors.new_literal(err_allocation_failed, .unavailable, 'pool backing allocation failed')
 		}
-		aligned_addr := (u64(raw_base) + cfg.alignment - 1) & ~(cfg.alignment - 1)
+		aligned_addr := memory.align_up(u64(raw_base), cfg.alignment) or {
+			unsafe { free(raw_base) }
+			return err
+		}
 		mut free_stack := []int{len: cls.count, cap: cls.count}
 		for j := 0; j < cls.count; j++ {
 			free_stack[j] = cls.count - 1 - j

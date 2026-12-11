@@ -30,6 +30,9 @@ fn test_law_layout_padding_and_stride_conservation() ! {
 	for step := 0; step < 40; step++ {
 		n := int(rng.next() % 8) + 1
 		mut specs := []FieldSpec{cap: n}
+		defer {
+			unsafe { specs.free() }
+		}
 		mut sum_sizes := u64(0)
 		for _ in 0 .. n {
 			sz := (rng.next() % 64) + 1
@@ -41,6 +44,9 @@ fn test_law_layout_padding_and_stride_conservation() ! {
 			sum_sizes += sz
 		}
 		mut l := compute_layout(specs)!
+		defer {
+			l.destroy()
+		}
 		assert l.is_valid(), 'seed=${seed} step=${step}'
 		assert l.field_count() == n, 'seed=${seed} step=${step}'
 		assert sum_sizes + l.padding_bytes() == l.size_bytes(), 'seed=${seed} step=${step}'
@@ -55,10 +61,6 @@ fn test_law_layout_padding_and_stride_conservation() ! {
 			} else {
 				assert off + specs[i].size <= l.size_bytes(), 'seed=${seed} step=${step}'
 			}
-		}
-		l.destroy()
-		unsafe {
-			specs.free()
 		}
 	}
 }
@@ -127,15 +129,24 @@ fn test_law_aosoa_round_trip_and_tail_zeroing() ! {
 		lengths := [0, 1, if lanes > 1 { lanes - 1 } else { 1 }, lanes, lanes + 1, 3 * lanes + 2]!
 		for total_len in lengths {
 			mut oracle := []u64{cap: total_len}
+			defer {
+				unsafe { oracle.free() }
+			}
 			for _ in 0 .. total_len {
 				oracle << rng.next()
 			}
 
 			mut b := block[u64](oracle, lanes, 32)!
+			defer {
+				b.destroy()
+			}
 			assert b.block_count() * b.lanes() >= total_len, 'seed=${seed} step=${step}'
 
 			if total_len > 0 {
 				mut dst_buf := memory.buffer[u64](total_len)!
+				defer {
+					dst_buf.destroy()
+				}
 				mut dst_mv := dst_buf.as_mut_view()!
 				copied := b.flatten_into(mut dst_mv)!
 				assert copied == total_len, 'seed=${seed} step=${step}'
@@ -143,7 +154,6 @@ fn test_law_aosoa_round_trip_and_tail_zeroing() ! {
 					assert dst_buf.at(i)! == oracle[i], 'seed=${seed} step=${step}'
 					assert b.at(i)! == oracle[i], 'seed=${seed} step=${step}'
 				}
-				dst_buf.destroy()
 
 				for blk in 0 .. b.block_count() {
 					bv := b.block_view(blk)!
@@ -153,10 +163,6 @@ fn test_law_aosoa_round_trip_and_tail_zeroing() ! {
 						assert bv.at(k)! == 0, 'seed=${seed} step=${step}'
 					}
 				}
-			}
-			b.destroy()
-			unsafe {
-				oracle.free()
 			}
 			step++
 		}
@@ -206,6 +212,9 @@ fn test_law_soa_equal_length_and_transpose_round_trip() ! {
 
 	// SoaLayout disjoint & aligned column ranges.
 	mut specs := []ColumnSpec{cap: 4}
+	defer {
+		unsafe { specs.free() }
+	}
 	specs << ColumnSpec{
 		elem_size: 1
 		align:     1
@@ -223,8 +232,8 @@ fn test_law_soa_equal_length_and_transpose_round_trip() ! {
 		align:     8
 	}
 	mut sl := new_soa_layout(specs, 17)!
-	unsafe {
-		specs.free()
+	defer {
+		sl.destroy()
 	}
 	assert sl.total_bytes() % sl.max_alignment() == 0, 'seed=${seed} step=${step}'
 	for i in 0 .. sl.column_count() {
@@ -236,5 +245,4 @@ fn test_law_soa_equal_length_and_transpose_round_trip() ! {
 			assert off + sz <= sl.total_bytes(), 'seed=${seed} step=${step}'
 		}
 	}
-	sl.destroy()
 }

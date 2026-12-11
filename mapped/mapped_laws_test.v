@@ -20,6 +20,9 @@ fn (mut p Prng) next() u64 {
 
 fn box_mapping(m Mapping) &Mapping {
 	mut p := unsafe { &Mapping(vcalloc(int(sizeof(Mapping)))) }
+	if p == unsafe { nil } {
+		panic('test mapping allocation failed')
+	}
 	unsafe {
 		*p = m
 	}
@@ -33,6 +36,9 @@ fn free_mapping(mut m &Mapping) {
 
 fn box_mut_view(v memory.MutView[u8]) &memory.MutView[u8] {
 	mut p := unsafe { &memory.MutView[u8](vcalloc(int(sizeof(memory.MutView[u8])))) }
+	if p == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	unsafe {
 		*p = v
 	}

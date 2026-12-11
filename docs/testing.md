@@ -14,7 +14,7 @@ Verification separates native tests, Linux `-gc none` sanitizer checks, static p
 | `make test` (`python3 tools/test.py`) | Every `*_test.v` + `examples/**/main.v` (GC default) | All unit, boundary, negative, model, and law tests pass; examples exit 0 |
 | `make lsan` | Every module `*_test.v` and `examples/*/main.v` compiled under `-gc none` with GCC ASan/LSan/UBSan | **0 leaks** (`LSAN_OPTIONS=exitcode=23`), 0 ASan/UBSan/UAF/OOB findings |
 | `make tsan` | `memory_test.v` and `pool/pool_test.v` under `-gc none` with GCC ThreadSanitizer and `setarch -R` | 0 data races reported |
-| `make lint` | `vlint` 0.2.1 config and policy checks (`gc_none = true`, `v_version = "0.5.3"`, `VL040`–`VL044 = "error"`) | 0 errors and 0 warnings |
+| `make lint` | `vlint` 0.3.0+ policy v2 checks (`gc_none = true`, `v_version = "0.5.3"`) | 0 errors and 0 warnings |
 | `make drift-check` | `.drift/` config, profile, and 6 module contracts | `drift check .drift` passes with 0 findings |
 | `make drift-gate` | `tools/drift/tests/` bridge suite + contract mutants (after owner approval) | All 6 contracts `verified` and mutants `killed` |
 | `make bridge-provenance` | `tools/drift/bridges/drift_v/PROVENANCE.sha256` | All vendored bridge SHA-256 digests match |
