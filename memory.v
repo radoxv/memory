@@ -10,7 +10,7 @@ import base.errors
 import base.resources
 
 // version is the current library release version matching v.mod.
-pub const version = '0.1.0'
+pub const version = '0.1.1'
 
 // Local stable error codes for module memory (10000..10099).
 pub const err_invalid_size = 10001
