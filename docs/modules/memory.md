@@ -26,7 +26,7 @@ Provides explicit-lifetime contiguous and power-of-two aligned buffers, read-onl
 
 ## Constants & Pure Arithmetic
 
-- `pub const version = '0.1.0'` — module version matching `v.mod`.
+- `pub const version = '0.1.1'` — module version matching `v.mod`.
 - `pub const max_alignment = u64(1) << 20` (1 MiB upper ceiling for over-allocated aligned heap buffers).
 - `pub fn align_of[T]() u64` — exact C-ABI natural alignment of `T` via `AlignProbe[T]` (`sizeof(AlignProbe[T]) - sizeof(T)`), O(1), 0 allocs.
 - `pub fn is_power_of_two(n u64) bool` — O(1), 0 allocs.

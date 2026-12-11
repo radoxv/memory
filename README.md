@@ -22,7 +22,7 @@ Add both libraries to your `v.mod`:
 ```v
 Module {
 	name: 'my_app'
-	version: '0.1.0'
+	version: '0.1.1'
 	dependencies: ['https://github.com/radoxv/memory', 'https://github.com/radoxv/base']
 }
 ```
