@@ -5,6 +5,7 @@ User-visible changes, newest release first.
 ## [Unreleased]
 
 - Adopt vlint policy v2 and make buffer and pool initialization roll back allocations and budget leases on error.
+- Align CI with `radoxv/base` 0.2.2 and enable five new `vlint` 0.3.1 rules.
 
 ## 0.1.0 — 2026-12-09
 
