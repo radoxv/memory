@@ -216,6 +216,9 @@ fn test_law_slab_bitmap_generation_consistency() ! {
 	cap_n := 100
 
 	mut s := unsafe { &Slab[u64](voidptr(vcalloc(int(sizeof(Slab[u64]))))) }
+	if s == unsafe { nil } {
+		panic('test slab allocation failed')
+	}
 	unsafe {
 		*s = new_slab[u64](SlabConfig{
 			capacity:       cap_n

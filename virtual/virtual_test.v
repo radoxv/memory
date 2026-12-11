@@ -8,6 +8,9 @@ import base.resources
 
 fn box_region(r VirtualRegion) &VirtualRegion {
 	mut p := unsafe { &VirtualRegion(vcalloc(int(sizeof(VirtualRegion)))) }
+	if p == unsafe { nil } {
+		panic('test region allocation failed')
+	}
 	unsafe {
 		*p = r
 	}
@@ -21,6 +24,9 @@ fn free_region(mut r &VirtualRegion) {
 
 fn box_mut_view(v memory.MutView[u8]) &memory.MutView[u8] {
 	mut p := unsafe { &memory.MutView[u8](vcalloc(int(sizeof(memory.MutView[u8])))) }
+	if p == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	unsafe {
 		*p = v
 	}

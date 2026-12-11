@@ -108,7 +108,7 @@ slot store would create a cycle.
 
 ## Verification & Development
 
-Toolchain: **V 0.5.3**, **`vlint` 0.2.1**, and **DRIFT 0.14.1**
+Toolchain: **V 0.5.3**, **`vlint` 0.3.0 or later (policy v2)**, and **DRIFT 0.14.1**
 (6 contracts / 55 cases). Install `radoxv/base` 0.2.0 in `~/.vmodules/base`
 or check it out as a sibling named `base`.
 

@@ -563,7 +563,14 @@ pub fn buffer[T](count int) !Buffer[T] {
 	if raw_base == unsafe { nil } {
 		return errors.new_literal(err_allocation_failed, .unavailable, 'buffer allocation failed')
 	}
+	mut ok := false
+	defer {
+		if !ok {
+			unsafe { free(raw_base) }
+		}
+	}
 	aligned_addr := align_up(u64(raw_base), align)!
+	ok = true
 	return Buffer[T]{
 		raw_base:         raw_base
 		ptr:              unsafe { &T(voidptr(aligned_addr)) }
@@ -587,16 +594,23 @@ pub fn buffer_with_budget[T](count int, mut budget resources.Budget) !Buffer[T] 
 		return errors.new_literal(err_overflow, .invalid_input, 'buffer allocation size exceeds max_int')
 	}
 	mut lease := budget.acquire(total)!
+	mut ok := false
+	defer {
+		if !ok {
+			lease.close()
+		}
+	}
 	raw_base := unsafe { vcalloc(int(total)) }
 	if raw_base == unsafe { nil } {
-		lease.close()
 		return errors.new_literal(err_allocation_failed, .unavailable, 'buffer allocation failed')
 	}
-	aligned_addr := align_up(u64(raw_base), align) or {
-		unsafe { free(raw_base) }
-		lease.close()
-		return err
+	defer {
+		if !ok {
+			unsafe { free(raw_base) }
+		}
 	}
+	aligned_addr := align_up(u64(raw_base), align)!
+	ok = true
 	return Buffer[T]{
 		raw_base:         raw_base
 		ptr:              unsafe { &T(voidptr(aligned_addr)) }
@@ -627,7 +641,14 @@ pub fn aligned[T](count int, align u64) !AlignedBuffer[T] {
 	if raw_base == unsafe { nil } {
 		return errors.new_literal(err_allocation_failed, .unavailable, 'aligned buffer allocation failed')
 	}
+	mut ok := false
+	defer {
+		if !ok {
+			unsafe { free(raw_base) }
+		}
+	}
 	aligned_addr := align_up(u64(raw_base), align)!
+	ok = true
 	return AlignedBuffer[T]{
 		raw_base:         raw_base
 		ptr:              unsafe { &T(voidptr(aligned_addr)) }
@@ -653,16 +674,23 @@ pub fn aligned_with_budget[T](count int, align u64, mut budget resources.Budget)
 		return errors.new_literal(err_overflow, .invalid_input, 'aligned buffer allocation size exceeds max_int')
 	}
 	mut lease := budget.acquire(total)!
+	mut ok := false
+	defer {
+		if !ok {
+			lease.close()
+		}
+	}
 	raw_base := unsafe { vcalloc(int(total)) }
 	if raw_base == unsafe { nil } {
-		lease.close()
 		return errors.new_literal(err_allocation_failed, .unavailable, 'aligned buffer allocation failed')
 	}
-	aligned_addr := align_up(u64(raw_base), align) or {
-		unsafe { free(raw_base) }
-		lease.close()
-		return err
+	defer {
+		if !ok {
+			unsafe { free(raw_base) }
+		}
 	}
+	aligned_addr := align_up(u64(raw_base), align)!
+	ok = true
 	return AlignedBuffer[T]{
 		raw_base:         raw_base
 		ptr:              unsafe { &T(voidptr(aligned_addr)) }

@@ -46,14 +46,14 @@ Provides explicit-lifetime contiguous and power-of-two aligned buffers, read-onl
 
 ### `View[T]` & `MutView[T]` (non-owning, 0 heap allocations)
 - Zero value `View[T]{}` / `MutView[T]{}` has `is_valid() == false` (distinct from valid empty slices `count == 0, is_valid() == true`).
-- No `destroy()` / `free()` method; invalidated immediately when the owner is reset/closed/destroyed (`vlint` VL044).
+- No `destroy()` / `free()` method; invalidated immediately when the owner is reset/closed/destroyed (`mem-view-owner-free-uaf`).
 - `subview(start, end)` / `subview_mut(start, end)` / `split_at_mut(mid)` compute shifted alignment via `gcd(base_align, byte_displacement)` (never falsely inheriting stronger base alignment across a non-zero offset).
 - `View[T]`: `len() int`, `size_bytes() u64`, `alignment() u64`, `is_empty() bool`, `is_valid() bool`, `address() !u64`, `at(index int) !T`, `subview(start int, end int) !View[T]`, `copy_into(mut dst MutView[T], policy AliasPolicy) !int`, `clone_buffer() !Buffer[T]`, `@[unsafe] raw_ptr() voidptr`.
 - `MutView[T]`: all read queries + `as_view() !View[T]`, `subview(start int, end int) !View[T]`, `subview_mut(start int, end int) !MutView[T]`, `split_at_mut(mid int) !(MutView[T], MutView[T])`, `set(index int, value T) !`, `fill(value T) !`, `copy_from(src View[T], policy AliasPolicy) !int`, `@[unsafe] raw_mut_ptr() voidptr`.
 - `@[unsafe] unsafe_view_from_ptr[T](ptr voidptr, count int, align u64) !View[T]` and `@[unsafe] unsafe_mut_view_from_ptr[T](ptr voidptr, count int, align u64) !MutView[T]` — require power-of-two `align >= align_of[T]()`, `count >= 0`, non-nil when `count > 0`, and `u64(ptr) % align == 0`.
 
 ### `Buffer[T]` & `AlignedBuffer[T]` (single-owner contiguous heap buffers)
-- Supported `T` domain: trivially copyable value storage (POD / fixed-size structs). `destroy()` frees only `raw_base` via `unsafe { free(raw_base) }` and never calls element destructors (preventing `VL016`/`VL033`/`VL034` UAFs).
+- Supported `T` domain: trivially copyable value storage (POD / fixed-size structs). `destroy()` frees only `raw_base` via `unsafe { free(raw_base) }` and never calls element destructors (see `mem-typed-array-uaf`, `mem-borrowed-slice-uaf`, and `mem-elem-deep-free-uaf`).
 - `buffer[T](count int) !Buffer[T]` — allocates `count > 0` zero-initialized elements at `>= align_of[T]()`; O(n).
 - `buffer_with_budget[T](count int, mut budget resources.Budget) !Buffer[T]` — reserves checked backing footprint from `budget`, releasing the lease on `destroy()`.
 - `aligned[T](count int, align u64) !AlignedBuffer[T]` — allocates `count > 0` zero-initialized elements at verified power-of-two `align >= align_of[T]()` and `<= max_alignment` (`address()! % align == 0`).

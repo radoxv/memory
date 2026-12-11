@@ -149,14 +149,15 @@ fn test_law_buffer_view_copy_oracle() ! {
 	mut buf := aligned[u8](n, 64)!
 	mut oracle := []u8{len: n, cap: n}
 	mut tmp := []u8{len: n, cap: n}
+	defer {
+		buf.destroy()
+		unsafe {
+			oracle.free()
+			tmp.free()
+		}
+	}
 
 	run_law_buffer_view_copy_oracle(mut buf, mut oracle, mut tmp, seed, n)!
-
-	buf.destroy()
-	unsafe {
-		oracle.free()
-		tmp.free()
-	}
 }
 
 fn test_law_allocator_accounting_oracle() ! {
@@ -177,11 +178,23 @@ fn test_law_allocator_accounting_oracle() ! {
 	mut slot_live := []bool{len: max_slots, cap: max_slots}
 	mut slot_size := []u64{len: max_slots, cap: max_slots}
 	mut slot_reserved := []u64{len: max_slots, cap: max_slots}
+	defer {
+		for i := 0; i < max_slots; i++ {
+			blocks[i].close()
+		}
+		alloc.destroy()
+		unsafe {
+			blocks.free()
+			slot_live.free()
+			slot_size.free()
+			slot_reserved.free()
+		}
+	}
 
 	mut oracle_live_bytes := u64(0)
 	mut oracle_reserved := u64(0)
 	mut oracle_live_count := u64(0)
-	aligns := [u64(1), 2, 4, 8, 16, 32, 64]
+	aligns := [u64(1), 2, 4, 8, 16, 32, 64]!
 
 	for step := 0; step < 200; step++ {
 		idx := int(rng.next() % u64(max_slots))
@@ -232,18 +245,5 @@ fn test_law_allocator_accounting_oracle() ! {
 		assert st.live_allocations == oracle_live_count, 'seed=${seed} step=${step}'
 		assert st.live_bytes <= st.reserved_bytes, 'seed=${seed} step=${step}'
 		assert st.reserved_bytes <= st.max_bytes, 'seed=${seed} step=${step}'
-	}
-	for i := 0; i < max_slots; i++ {
-		if slot_live[i] {
-			blocks[i].close()
-		}
-	}
-	alloc.destroy()
-	unsafe {
-		aligns.free()
-		blocks.free()
-		slot_live.free()
-		slot_size.free()
-		slot_reserved.free()
 	}
 }

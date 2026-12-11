@@ -122,6 +122,9 @@ fn test_arena_uninitialized_operations() {
 
 fn test_arena_alloc_bytes_mixed_alignments_and_oom_atomicity() ! {
 	mut a := unsafe { &Arena(voidptr(vcalloc(int(sizeof(Arena))))) }
+	if a == unsafe { nil } {
+		panic('test arena allocation failed')
+	}
 	unsafe {
 		*a = new(ArenaConfig{
 			capacity:       16384
@@ -133,6 +136,9 @@ fn test_arena_alloc_bytes_mixed_alignments_and_oom_atomicity() ! {
 
 	aligns := [u64(1), 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096]!
 	mut v := unsafe { &memory.MutView[u8](voidptr(vcalloc(int(sizeof(memory.MutView[u8]))))) }
+	if v == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	for idx, al in aligns {
 		sz := u64(idx + 3)
 		unsafe {
@@ -357,6 +363,9 @@ fn test_arena_rewound_branch_post_reset_and_cross_arena_marks() ! {
 
 fn test_arena_zero_on_reset_scrubbing() ! {
 	mut a := unsafe { &Arena(voidptr(vcalloc(int(sizeof(Arena))))) }
+	if a == unsafe { nil } {
+		panic('test arena allocation failed')
+	}
 	unsafe {
 		*a = new(ArenaConfig{
 			capacity:       128
@@ -368,6 +377,9 @@ fn test_arena_zero_on_reset_scrubbing() ! {
 
 	m := a.mark()!
 	mut v := unsafe { &memory.MutView[u8](voidptr(vcalloc(int(sizeof(memory.MutView[u8]))))) }
+	if v == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	unsafe {
 		*v = a.alloc_bytes(32, 8)!
 	}
@@ -454,6 +466,9 @@ fn test_arena_with_budget_and_denial() ! {
 
 fn test_scratch_peak_clone_bytes_and_budget() ! {
 	mut empty_s := unsafe { &Scratch(voidptr(vcalloc(int(sizeof(Scratch))))) }
+	if empty_s == unsafe { nil } {
+		panic('test scratch allocation failed')
+	}
 	assert !empty_s.is_valid()
 	assert empty_s.used_bytes() == 0
 	assert empty_s.peak_bytes() == 0
@@ -475,6 +490,9 @@ fn test_scratch_peak_clone_bytes_and_budget() ! {
 	unsafe { free(empty_s) }
 
 	mut budget := unsafe { &resources.Budget(voidptr(vcalloc(int(sizeof(resources.Budget))))) }
+	if budget == unsafe { nil } {
+		panic('test budget allocation failed')
+	}
 	unsafe {
 		*budget = resources.new_budget(resources.BudgetOptions{
 			limits:            resources.Limits{
@@ -486,6 +504,9 @@ fn test_scratch_peak_clone_bytes_and_budget() ! {
 	}
 
 	mut s := unsafe { &Scratch(voidptr(vcalloc(int(sizeof(Scratch))))) }
+	if s == unsafe { nil } {
+		panic('test scratch allocation failed')
+	}
 	unsafe {
 		*s = new_scratch_with_budget(ArenaConfig{
 			capacity:       256
@@ -498,6 +519,9 @@ fn test_scratch_peak_clone_bytes_and_budget() ! {
 	assert s.capacity_bytes() == 256
 
 	mut v1 := unsafe { &memory.MutView[u8](voidptr(vcalloc(int(sizeof(memory.MutView[u8]))))) }
+	if v1 == unsafe { nil } {
+		panic('test view allocation failed')
+	}
 	unsafe {
 		*v1 = s.alloc_bytes(64, 8)!
 	}
@@ -509,6 +533,9 @@ fn test_scratch_peak_clone_bytes_and_budget() ! {
 	assert peak1 >= 96
 
 	mut cloned := unsafe { &memory.Buffer[u8](voidptr(vcalloc(int(sizeof(memory.Buffer[u8]))))) }
+	if cloned == unsafe { nil } {
+		panic('test buffer allocation failed')
+	}
 	unsafe {
 		*cloned = s.clone_bytes(v1.as_view()!)!
 		free(v1)
