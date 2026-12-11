@@ -27,7 +27,9 @@ V 0.5.3 explicit-lifetime memory library. `memory.v` is the root module;
   Approval and signing belong to the owner.
 - Update `CHANGELOG.md` under `## [Unreleased]` for code, build, and contract
   PRs, unless the PR has `skip-changelog`. Consider
-  [Countergreen](https://github.com/rad-ox/countergreen) on green code PRs.
+  [Countergreen](https://github.com/rad-ox/countergreen) on green code PRs and
+  [Assertide](https://github.com/rad-ox/assertide) for evidence-bound completion
+  or release checks.
 
 ## Verify
 

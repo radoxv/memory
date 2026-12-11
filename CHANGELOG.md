@@ -4,6 +4,7 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Enable `vlint` 0.3.2 rules (`ffi-win-proto-conflict`, `mem-vlib-log-leak`) in `vlint.toml` and link Assertide in `AGENTS.md`.
 - Adopt vlint policy v2 and make buffer and pool initialization roll back allocations and budget leases on error.
 - Align CI with `radoxv/base` 0.2.2 and enable five new `vlint` 0.3.1 rules.
 
