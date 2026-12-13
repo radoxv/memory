@@ -35,7 +35,7 @@ Provides explicit-lifetime contiguous and power-of-two aligned buffers, read-onl
 - `pub fn align_down(value u64, align u64) !u64` — rejects non-power-of-two `align`.
 - `pub fn padding_for(offset u64, align u64) !u64` — `align_up(offset, align)! - offset`.
 - `pub fn checked_add_u64(a u64, b u64) !u64`, `pub fn checked_mul_u64(a u64, b u64) !u64`.
-- `pub fn zeroize_bytes(mut dst []u8)` — best-effort byte zeroing (not a certified hardware/side-channel guarantee).
+- `pub fn zeroize_bytes(mut dst []u8)` — best-effort byte zeroing hardened against compiler Dead-Store Elimination (DSE) under optimizing builds (`-prod` / `-O2` / `-O3`) via volatile byte stores (not a certified hardware/side-channel guarantee; CPU caches, register spills, and OS swap are external).
 
 ## Public Types & Operations
 

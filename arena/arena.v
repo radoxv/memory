@@ -43,6 +43,26 @@ fn next_arena_id() !u64 {
 	return 0
 }
 
+struct VolatileByte {
+mut:
+	volatile value u8
+}
+
+// zeroize_raw_bytes writes 0x00 via volatile byte stores so optimizing compilers (-prod)
+// cannot eliminate reset scrubbing before Arena/Region teardown.
+@[noinline]
+fn zeroize_raw_bytes(ptr &u8, byte_len u64) {
+	if ptr == unsafe { nil } || byte_len == 0 {
+		return
+	}
+	mut p := unsafe { &VolatileByte(ptr) }
+	for i := u64(0); i < byte_len; i++ {
+		unsafe {
+			p[i].value = 0
+		}
+	}
+}
+
 // ArenaConfig explicitly specifies bounded capacity, base alignment, mark stack ceiling,
 // and reset scrubbing policy (no hidden defaults).
 pub struct ArenaConfig {
@@ -310,9 +330,9 @@ pub fn (mut a Arena) reset_to(m Mark) ! {
 			unsafe { err.free() }
 			return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized arena buffer')
 		}
-		scrub_ptr := voidptr(base_addr + m.off)
+		scrub_ptr := unsafe { &u8(voidptr(base_addr + m.off)) }
 		scrub_len := a.offset - m.off
-		unsafe { vmemset(scrub_ptr, 0, int(scrub_len)) }
+		zeroize_raw_bytes(scrub_ptr, scrub_len)
 	}
 	unsafe { a.mark_stack.trim(m.depth) }
 	a.offset = m.off
@@ -332,7 +352,7 @@ pub fn (mut a Arena) reset() ! {
 			unsafe { err.free() }
 			return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized arena buffer')
 		}
-		unsafe { vmemset(voidptr(base_addr), 0, int(a.offset)) }
+		zeroize_raw_bytes(unsafe { &u8(voidptr(base_addr)) }, a.offset)
 	}
 	a.offset = 0
 	a.mark_stack.clear()

@@ -1422,3 +1422,109 @@ fn test_allocator_concurrent_stats_invariants() ! {
 	a.destroy()
 	unsafe { free(a) }
 }
+
+fn check_aligned_buffer_zeroize_u8(mut buf AlignedBuffer[u8], n int) ! {
+	for i := 0; i < n; i++ {
+		buf.set(i, u8((i * 37 + 11) & 0xff) | 1)!
+	}
+	buf.zeroize()!
+	for i := 0; i < n; i++ {
+		assert (buf.at(i)!) == 0
+	}
+}
+
+fn check_buffer_zeroize_u64(mut buf Buffer[u64], n int) ! {
+	for i := 0; i < n; i++ {
+		buf.set(i, u64(0xCAFEBABE00000001) + u64(i))!
+	}
+	buf.zeroize()!
+	for i := 0; i < n; i++ {
+		assert (buf.at(i)!) == 0
+	}
+}
+
+fn check_aligned_buffer_zeroize_u64(mut buf AlignedBuffer[u64], n int) ! {
+	for i := 0; i < n; i++ {
+		buf.set(i, u64(0xDEADBEEF12345678) ^ u64(i))!
+	}
+	buf.zeroize()!
+	for i := 0; i < n; i++ {
+		assert (buf.at(i)!) == 0
+	}
+}
+
+fn check_unaligned_raw_zeroize(mut backing AlignedBuffer[u8], total int) ! {
+	offsets := [1, 3, 7, 15, 16, 33]!
+	lengths := [0, 1, 2, 7, 13, 32]!
+	base := backing.address()!
+	for off in offsets {
+		for span in lengths {
+			if off + span >= total {
+				continue
+			}
+			for i := 0; i < total; i++ {
+				backing.set(i, if i < off { u8(0xA5) } else { u8(0x5A) })!
+			}
+			ptr := unsafe { &u8(voidptr(base + u64(off))) }
+			zeroize_raw_bytes(ptr, u64(span))
+			for i := 0; i < total; i++ {
+				got := backing.at(i)!
+				if i >= off && i < off + span {
+					assert got == 0
+				} else if i < off {
+					assert got == 0xA5
+				} else {
+					assert got == 0x5A
+				}
+			}
+		}
+	}
+}
+
+fn test_zeroize_raw_and_bytes_edge_cases() ! {
+	assert sizeof(VolatileByte) == 1
+	assert align_of[VolatileByte]() == 1
+
+	// Nil pointer and zero length are safe no-ops.
+	zeroize_raw_bytes(unsafe { nil }, 0)
+	zeroize_raw_bytes(unsafe { nil }, 32)
+	mut empty := []u8{}
+	zeroize_bytes(mut empty)
+
+	// Various lengths: 1, odd, word-aligned, cacheline-sized, multi-cacheline.
+	sizes := [1, 3, 7, 8, 15, 17, 63, 64, 129]!
+	for sz in sizes {
+		mut data := []u8{len: sz, cap: sz, init: 0xCC}
+		zeroize_bytes(mut data)
+		for b in data {
+			assert b == 0
+		}
+		unsafe { data.free() }
+	}
+
+	// Unaligned sub-ranges inside an aligned buffer preserve surrounding sentinels.
+	mut backing := aligned[u8](96, 64)!
+	defer {
+		backing.destroy()
+	}
+	check_unaligned_raw_zeroize(mut backing, 96)!
+
+	// Buffer[T].zeroize() and AlignedBuffer[T].zeroize() scrub full payload.
+	mut b_u64 := buffer[u64](11)!
+	defer {
+		b_u64.destroy()
+	}
+	check_buffer_zeroize_u64(mut b_u64, 11)!
+
+	mut ab_u8 := aligned[u8](73, 64)!
+	defer {
+		ab_u8.destroy()
+	}
+	check_aligned_buffer_zeroize_u8(mut ab_u8, 73)!
+
+	mut ab_u64 := aligned[u64](9, 64)!
+	defer {
+		ab_u64.destroy()
+	}
+	check_aligned_buffer_zeroize_u64(mut ab_u64, 9)!
+}
