@@ -281,3 +281,44 @@ fn test_law_allocator_accounting_oracle() ! {
 		assert st.reserved_bytes <= st.max_bytes, 'seed=${seed} step=${step}'
 	}
 }
+
+fn run_law_zeroize_oracle(mut buf AlignedBuffer[u8], mut oracle []u8, seed u64, n int) ! {
+	mut rng := Prng{
+		s: seed
+	}
+	base := buf.address()!
+	for step := 0; step < 128; step++ {
+		for i := 0; i < n; i++ {
+			v := u8((rng.next() & 0xff) | 1)
+			buf.set(i, v)!
+			oracle[i] = v
+		}
+		off := int(rng.next() % u64(n + 1))
+		span := if step % 8 == 0 {
+			0
+		} else {
+			int(rng.next() % u64(n - off + 1))
+		}
+		ptr := unsafe { &u8(voidptr(base + u64(off))) }
+		zeroize_raw_bytes(ptr, u64(span))
+		for k := off; k < off + span; k++ {
+			oracle[k] = 0
+		}
+		for i := 0; i < n; i++ {
+			got := buf.at(i)!
+			assert got == oracle[i], 'seed=${seed} step=${step} idx=${i}'
+		}
+	}
+}
+
+fn test_law_zeroize_aligned_and_unaligned_slices() ! {
+	seed := u64(0x6c62272e07bb0142)
+	n := 131
+	mut buf := aligned[u8](n, 64)!
+	mut oracle := []u8{len: n, cap: n}
+	defer {
+		buf.destroy()
+		unsafe { oracle.free() }
+	}
+	run_law_zeroize_oracle(mut buf, mut oracle, seed, n)!
+}

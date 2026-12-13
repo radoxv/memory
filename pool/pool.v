@@ -43,14 +43,22 @@ fn next_slab_id() !u64 {
 	return 0
 }
 
+struct VolatileByte {
+mut:
+	volatile value u8
+}
+
+// zeroize_raw_bytes writes 0x00 via volatile byte stores so optimizing compilers (-prod)
+// cannot eliminate scrubbing stores before slot reuse or free().
+@[noinline]
 fn zeroize_raw_bytes(ptr &u8, byte_len u64) {
 	if ptr == unsafe { nil } || byte_len == 0 {
 		return
 	}
-	mut p := unsafe { ptr }
+	mut p := unsafe { &VolatileByte(ptr) }
 	for i := u64(0); i < byte_len; i++ {
 		unsafe {
-			p[i] = 0
+			p[i].value = 0
 		}
 	}
 }

@@ -121,20 +121,30 @@ pub fn check_array_metadata_cap(count int, elem_size u64) bool {
 	return u64(count) <= (u64(max_int) - 64) / es
 }
 
+struct VolatileByte {
+mut:
+	volatile value u8
+}
+
+// zeroize_raw_bytes writes 0x00 to every byte in [ptr, ptr + byte_len) via volatile
+// character-type stores so optimizing compilers (-prod / -O2 / -O3 / -flto) cannot
+// eliminate the writes as dead stores before return or free().
+@[noinline]
 fn zeroize_raw_bytes(ptr &u8, byte_len u64) {
 	if ptr == unsafe { nil } || byte_len == 0 {
 		return
 	}
-	mut p := unsafe { ptr }
+	mut p := unsafe { &VolatileByte(ptr) }
 	for i := u64(0); i < byte_len; i++ {
 		unsafe {
-			p[i] = 0
+			p[i].value = 0
 		}
 	}
 }
 
-// zeroize_bytes overwrites dst with 0x00 on a best-effort basis.
-// Not a certified hardware or side-channel guarantee; OS swap/register spills are external.
+// zeroize_bytes overwrites dst with 0x00 via volatile byte stores hardened against
+// compiler Dead-Store Elimination (DSE) under optimizing builds (-prod / -O2 / -O3).
+// Software zeroization remains best-effort: CPU caches, register spills, and OS swap are external.
 pub fn zeroize_bytes(mut dst []u8) {
 	if dst.len == 0 {
 		return
@@ -826,7 +836,8 @@ pub fn (b &Buffer[T]) clone() !Buffer[T] {
 	return v.clone_buffer()
 }
 
-// zeroize overwrites b's backing payload bytes with 0x00 on a best-effort basis.
+// zeroize overwrites b's backing payload bytes with 0x00 via DSE-hardened volatile byte stores
+// (best-effort; CPU caches, register spills, and OS swap are external).
 pub fn (mut b Buffer[T]) zeroize() ! {
 	if !b.is_valid() {
 		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized buffer')
@@ -993,7 +1004,8 @@ pub fn (b &AlignedBuffer[T]) clone() !AlignedBuffer[T] {
 	return copy
 }
 
-// zeroize overwrites b's backing payload bytes with 0x00 on a best-effort basis.
+// zeroize overwrites b's backing payload bytes with 0x00 via DSE-hardened volatile byte stores
+// (best-effort; CPU caches, register spills, and OS swap are external).
 pub fn (mut b AlignedBuffer[T]) zeroize() ! {
 	if !b.is_valid() {
 		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized aligned buffer')
