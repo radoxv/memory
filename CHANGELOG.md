@@ -4,6 +4,8 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+## 0.2.0
+
 - Harden `zeroize_raw_bytes` in `memory`, `memory.pool`, and `memory.arena` (`zero_on_reset`) against compiler Dead-Store Elimination (DSE) under `-prod` (`-O2`/`-O3`/`-flto`) using Pure-V `volatile` byte stores and `@[noinline]`, keeping software zeroization honestly documented as best-effort with respect to CPU caches, register spills, and OS swap.
 - Extend `memory.AllocatorStats` additively with `allocator_id`, `epoch`, `peak_live_bytes`, saturating cumulative allocation/free counters (`total_allocations`, `total_frees`, `total_payload_bytes_allocated`, `total_payload_bytes_freed`, `total_backing_bytes_allocated`, `total_backing_bytes_freed`), and `counters_overflowed`, with allocator-scoped telemetry docs, unit/law/TSan/overflow coverage, and `memory-core` DRIFT contract cases.
 
