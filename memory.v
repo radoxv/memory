@@ -1442,6 +1442,24 @@ pub fn (a &Allocator) stats() AllocatorStats {
 	return st
 }
 
+// seed_stats_counters_for_test initializes cumulative telemetry counters exclusively
+// in `v test` builds so external DRIFT bridge tests can verify max_u64 saturation
+// without allocating exabytes; elided in non-test builds.
+@[if test]
+pub fn (mut a Allocator) seed_stats_counters_for_test(total_allocations u64, total_frees u64, total_payload_allocated u64, total_payload_freed u64, total_backing_allocated u64, total_backing_freed u64) {
+	if a.state == unsafe { nil } {
+		return
+	}
+	a.state.mtx.lock()
+	a.state.total_allocations = total_allocations
+	a.state.total_frees = total_frees
+	a.state.total_payload_bytes_allocated = total_payload_allocated
+	a.state.total_payload_bytes_freed = total_payload_freed
+	a.state.total_backing_bytes_allocated = total_backing_allocated
+	a.state.total_backing_bytes_freed = total_backing_freed
+	a.state.mtx.unlock()
+}
+
 // live_bytes returns total currently allocated logical bytes tracked by a (locked).
 pub fn (a &Allocator) live_bytes() u64 {
 	return a.stats().live_bytes

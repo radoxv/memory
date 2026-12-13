@@ -106,7 +106,7 @@ buffer to a helper also avoids [V 0.5.3 heap promotion under `-gc none`](docs/ow
 Toolchain and dependency pins live in [`.v-version`](.v-version),
 [`tools/v-commit`](tools/v-commit), [`vlint.toml`](vlint.toml),
 [`tools/drift/cli-version`](tools/drift/cli-version), and
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) (6 contracts / 55 cases,
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) (6 contracts / 59 cases,
 all owner-approved). Install `radoxv/base` in `~/.vmodules/base` or as a sibling
 directory named `base`.
 

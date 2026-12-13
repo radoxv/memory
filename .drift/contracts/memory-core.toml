@@ -1,6 +1,6 @@
 drift = "0.3"
 id = "memory-core"
-intent = "Verify alignment arithmetic, power-of-two aligned buffers, view bounds, overlap-policy error atomicity, and bounded allocator isolation in module memory."
+intent = "Verify alignment arithmetic, power-of-two aligned buffers, view bounds, overlap-policy error atomicity, bounded allocator isolation, and cumulative AllocatorStats identity, peak, failure rollback, and max-u64 overflow in module memory."
 
 [use]
 profile = "memory-api@1"
@@ -140,8 +140,72 @@ then.int_output = 64
 then.int_secondary = 0
 then.int_tertiary = 0
 
+[cases.allocator-stats-identity-epoch-and-zero-value]
+at = ["unit"]
+writes = []
+when.operation = "allocator_stats_identity_and_epoch"
+when.int_limit = 256
+then.ok = true
+then.error_code = ""
+then.int_output = 1
+then.bool_output = true
+then.bool_secondary = true
+then.items = [0, 0, 1, 1, 1, 0, 0]
+
+[cases.allocator-stats-cumulative-lifecycle-and-peak]
+at = ["unit"]
+writes = []
+when.operation = "allocator_stats_lifecycle"
+when.int_limit = 512
+when.int_input = 32
+when.int_arg = 64
+when.int_extra = 100
+then.ok = true
+then.error_code = ""
+then.int_output = 164
+then.int_secondary = 196
+then.int_tertiary = 242
+then.bool_output = true
+then.bool_secondary = false
+then.items = [1, 96, 3, 3, 196, 196, 242, 242, 164, 0]
+
+[cases.allocator-stats-failure-rollback-unchanged]
+at = ["unit"]
+writes = []
+when.operation = "allocator_stats_failure_rollback"
+when.int_limit = 128
+when.int_input = 40
+when.int_arg = 80
+when.int_extra = 16
+then.ok = false
+then.error_code = "10008"
+then.category = "unavailable"
+then.int_output = 40
+then.int_secondary = 55
+then.int_tertiary = 0
+then.bool_output = true
+then.bool_secondary = false
+then.items = [1, 0, 40, 0, 55, 0, 40]
+
+[cases.allocator-stats-overflow-saturates-at-max-u64]
+at = ["unit"]
+writes = []
+when.operation = "allocator_stats_overflow_saturation"
+when.int_limit = 256
+when.int_input = 32
+when.int_arg = 48
+then.ok = true
+then.error_code = ""
+then.int_output = 80
+then.int_secondary = 6
+then.int_tertiary = 0
+then.bool_output = false
+then.bool_secondary = true
+then.text_output = "18446744073709551615"
+then.items = [32, 80, 2, 0, 0, 0]
+
 [approval]
-behavior_ref = "dr2b:50f69f455232"
+behavior_ref = "dr2b:e3d681d054cd"
 assurance_ref = "dr2a:13d8f000e6b8"
 by = "Lukasz Radkiewicz"
-at = 2026-12-09T01:14:23Z
+at = 2026-12-13T20:01:24Z

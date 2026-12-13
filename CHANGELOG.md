@@ -4,7 +4,7 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
-- Extend `memory.AllocatorStats` additively with `allocator_id`, `epoch`, `peak_live_bytes`, saturating cumulative allocation/free counters (`total_allocations`, `total_frees`, `total_payload_bytes_allocated`, `total_payload_bytes_freed`, `total_backing_bytes_allocated`, `total_backing_bytes_freed`), and `counters_overflowed`, with allocator-scoped telemetry docs and unit/law/TSan/overflow coverage.
+- Extend `memory.AllocatorStats` additively with `allocator_id`, `epoch`, `peak_live_bytes`, saturating cumulative allocation/free counters (`total_allocations`, `total_frees`, `total_payload_bytes_allocated`, `total_payload_bytes_freed`, `total_backing_bytes_allocated`, `total_backing_bytes_freed`), and `counters_overflowed`, with allocator-scoped telemetry docs, unit/law/TSan/overflow coverage, and `memory-core` DRIFT contract cases.
 
 ## 0.1.1 — 2026-12-11
 
