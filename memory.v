@@ -1045,13 +1045,25 @@ pub:
 }
 
 // AllocatorStats is an atomic one-lock snapshot of Allocator telemetry.
+// Coverage is allocator-scoped: it tracks only allocations issued through this Allocator
+// and does not observe direct Buffer[T], AlignedBuffer[T], or vcalloc allocations.
 pub struct AllocatorStats {
 pub:
-	max_bytes        u64
-	live_bytes       u64
-	reserved_bytes   u64
-	live_allocations u64
-	closed           bool
+	allocator_id                  u64
+	epoch                         u64
+	max_bytes                     u64
+	live_bytes                    u64
+	reserved_bytes                u64
+	live_allocations              u64
+	total_allocations             u64
+	total_frees                   u64
+	total_payload_bytes_allocated u64
+	total_payload_bytes_freed     u64
+	total_backing_bytes_allocated u64
+	total_backing_bytes_freed     u64
+	peak_live_bytes               u64
+	counters_overflowed           bool
+	closed                        bool
 }
 
 enum AllocSlotState {
@@ -1075,20 +1087,40 @@ mut:
 @[heap]
 struct AllocatorState {
 mut:
-	mtx            &sync.Mutex = unsafe { nil }
-	id             u64
-	cfg            AllocatorConfig
-	custom         bool
-	vtable         AllocatorVTable
-	live_bytes     u64
-	reserved_bytes u64
-	live_allocs    u64
-	next_gen       u64
-	slots          []AllocSlot
-	closed         bool
-	ref_count      u64
-	has_budget     bool
-	child_budget   resources.Budget
+	mtx                           &sync.Mutex = unsafe { nil }
+	id                            u64
+	epoch                         u64
+	cfg                           AllocatorConfig
+	custom                        bool
+	vtable                        AllocatorVTable
+	live_bytes                    u64
+	reserved_bytes                u64
+	live_allocs                   u64
+	total_allocations             u64
+	total_frees                   u64
+	total_payload_bytes_allocated u64
+	total_payload_bytes_freed     u64
+	total_backing_bytes_allocated u64
+	total_backing_bytes_freed     u64
+	peak_live_bytes               u64
+	counters_overflowed           bool
+	next_gen                      u64
+	slots                         []AllocSlot
+	closed                        bool
+	ref_count                     u64
+	has_budget                    bool
+	child_budget                  resources.Budget
+}
+
+// add_counter saturates cumulative u64 telemetry counters via checked_add_u64
+// so counter saturation latches counters_overflowed without failing alloc or free.
+fn (mut st AllocatorState) add_counter(cur u64, delta u64) u64 {
+	sum := checked_add_u64(cur, delta) or {
+		errors.destroy_error(err)
+		st.counters_overflowed = true
+		return max_u64
+	}
+	return sum
 }
 
 // Allocator is a bounded, thread-safe parametric allocator handle.
@@ -1177,6 +1209,7 @@ pub fn new_heap_allocator(cfg AllocatorConfig) !Allocator {
 	st := &AllocatorState{
 		mtx:       sync.new_mutex()
 		id:        id
+		epoch:     1
 		cfg:       cfg
 		next_gen:  1
 		slots:     []AllocSlot{len: cfg.max_allocations, cap: cfg.max_allocations}
@@ -1204,6 +1237,7 @@ pub fn new_budgeted_allocator(cfg AllocatorConfig, mut parent resources.Budget) 
 	st := &AllocatorState{
 		mtx:          sync.new_mutex()
 		id:           id
+		epoch:        1
 		cfg:          cfg
 		next_gen:     1
 		slots:        []AllocSlot{len: cfg.max_allocations, cap: cfg.max_allocations}
@@ -1226,6 +1260,7 @@ pub fn new_custom_allocator(cfg AllocatorConfig, vtable AllocatorVTable) !Alloca
 	st := &AllocatorState{
 		mtx:       sync.new_mutex()
 		id:        id
+		epoch:     1
 		cfg:       cfg
 		custom:    true
 		vtable:    vtable
@@ -1340,6 +1375,14 @@ pub fn (mut a Allocator) alloc(size u64, align u64) !Allocation {
 	a.state.slots[slot].budget_lease = lease
 	a.state.live_bytes += size
 	a.state.live_allocs++
+	if a.state.live_bytes > a.state.peak_live_bytes {
+		a.state.peak_live_bytes = a.state.live_bytes
+	}
+	a.state.total_allocations = a.state.add_counter(a.state.total_allocations, 1)
+	a.state.total_payload_bytes_allocated = a.state.add_counter(a.state.total_payload_bytes_allocated,
+		size)
+	a.state.total_backing_bytes_allocated = a.state.add_counter(a.state.total_backing_bytes_allocated,
+		total)
 	a.state.mtx.unlock()
 
 	return Allocation{
@@ -1370,6 +1413,7 @@ pub fn (mut a Allocator) release(mut block Allocation) ! {
 }
 
 // stats returns an atomic single-lock snapshot of Allocator telemetry.
+// Coverage is allocator-scoped: direct Buffer[T], AlignedBuffer[T], or vcalloc allocations are not observed.
 pub fn (a &Allocator) stats() AllocatorStats {
 	if a.state == unsafe { nil } {
 		return AllocatorStats{
@@ -1378,11 +1422,21 @@ pub fn (a &Allocator) stats() AllocatorStats {
 	}
 	a.state.mtx.lock()
 	st := AllocatorStats{
-		max_bytes:        a.state.cfg.max_bytes
-		live_bytes:       a.state.live_bytes
-		reserved_bytes:   a.state.reserved_bytes
-		live_allocations: a.state.live_allocs
-		closed:           a.state.closed
+		allocator_id:                  a.state.id
+		epoch:                         a.state.epoch
+		max_bytes:                     a.state.cfg.max_bytes
+		live_bytes:                    a.state.live_bytes
+		reserved_bytes:                a.state.reserved_bytes
+		live_allocations:              a.state.live_allocs
+		total_allocations:             a.state.total_allocations
+		total_frees:                   a.state.total_frees
+		total_payload_bytes_allocated: a.state.total_payload_bytes_allocated
+		total_payload_bytes_freed:     a.state.total_payload_bytes_freed
+		total_backing_bytes_allocated: a.state.total_backing_bytes_allocated
+		total_backing_bytes_freed:     a.state.total_backing_bytes_freed
+		peak_live_bytes:               a.state.peak_live_bytes
+		counters_overflowed:           a.state.counters_overflowed
+		closed:                        a.state.closed
 	}
 	a.state.mtx.unlock()
 	return st
@@ -1470,6 +1524,9 @@ pub fn (mut b Allocation) close() {
 		vt = st.vtable
 		st.live_bytes -= byte_len
 		st.live_allocs--
+		st.total_frees = st.add_counter(st.total_frees, 1)
+		st.total_payload_bytes_freed = st.add_counter(st.total_payload_bytes_freed, byte_len)
+		st.total_backing_bytes_freed = st.add_counter(st.total_backing_bytes_freed, total_bytes)
 		released = true
 	}
 	st.mtx.unlock()

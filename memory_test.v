@@ -708,9 +708,20 @@ fn test_allocator_concurrent_conservation() ! {
 	assert total_successes > 0
 	assert total_unexpected == 0
 	st := a.stats()
+	assert st.allocator_id > 0
+	assert st.epoch == 1
+	assert !st.counters_overflowed
 	assert st.live_bytes == 0
 	assert st.reserved_bytes == 0
 	assert st.live_allocations == 0
+	assert st.total_allocations == u64(total_successes)
+	assert st.total_frees == u64(total_successes)
+	assert st.total_payload_bytes_allocated == u64(total_successes) * 32
+	assert st.total_payload_bytes_freed == u64(total_successes) * 32
+	assert st.total_backing_bytes_allocated == u64(total_successes) * 47
+	assert st.total_backing_bytes_freed == u64(total_successes) * 47
+	assert st.peak_live_bytes >= 32
+	assert st.peak_live_bytes <= st.max_bytes
 	a.destroy()
 	unsafe { free(a) }
 }
@@ -787,11 +798,21 @@ fn test_allocator_reserved_bytes_during_inflight_free() ! {
 		time.sleep(1 * time.millisecond)
 	}
 
-	// While free_fn is in flight, live counts have dropped but reserved_bytes remains charged.
+	// While free_fn is in flight, live counts have dropped, frees are recorded, and reserved_bytes remains charged.
 	st := ca.stats()
 	assert st.live_bytes == 0
 	assert st.live_allocations == 0
 	assert st.reserved_bytes == 63
+	assert st.total_allocations == 1
+	assert st.total_frees == 1
+	assert st.total_payload_bytes_allocated == 48
+	assert st.total_payload_bytes_freed == 48
+	assert st.total_backing_bytes_allocated == 63
+	assert st.total_backing_bytes_freed == 63
+	assert st.peak_live_bytes == 48
+	assert !st.counters_overflowed
+	assert st.total_allocations - st.total_frees == st.live_allocations
+	assert st.total_payload_bytes_allocated - st.total_payload_bytes_freed == st.live_bytes
 
 	if _ := ca.alloc(32, 16) {
 		assert false
@@ -870,7 +891,8 @@ fn test_allocator_destroy_races_with_active_release() ! {
 }
 
 fn test_allocator_metadata_overflow_preflight() ! {
-	for bad_count in [max_int, max_int / 2]! {
+	bad_counts := [max_int, max_int / 2]!
+	for bad_count in bad_counts {
 		bad_cfg := AllocatorConfig{
 			max_bytes:       4096
 			max_alignment:   16
@@ -887,4 +909,516 @@ fn test_allocator_metadata_overflow_preflight() ! {
 			expect_err_code_and_cat(err, err_overflow, .invalid_input)
 		}
 	}
+}
+
+fn assert_stats_conservation(st AllocatorStats) {
+	assert st.peak_live_bytes >= st.live_bytes
+	if !st.counters_overflowed {
+		assert st.total_allocations >= st.total_frees
+		assert st.total_allocations - st.total_frees == st.live_allocations
+		assert st.total_payload_bytes_allocated >= st.total_payload_bytes_freed
+		assert st.total_payload_bytes_allocated - st.total_payload_bytes_freed == st.live_bytes
+		assert st.total_backing_bytes_allocated >= st.total_backing_bytes_freed
+	}
+}
+
+fn check_overflow_block_rw(mut blk Allocation) ! {
+	mut mv := blk.as_mut_byte_view()!
+	mv.set(0, 0xAB)!
+	mv.set(31, 0xCD)!
+	assert (mv.at(0)!) == 0xAB
+	assert (mv.at(31)!) == 0xCD
+}
+
+fn test_allocator_stats_identity_epoch_peak_and_lifecycle() ! {
+	// Zero-value Allocator reports fail-closed zero identity/epoch.
+	zero_a := Allocator{}
+	zst := zero_a.stats()
+	assert zst.allocator_id == 0
+	assert zst.epoch == 0
+	assert zst.closed
+	assert zst.total_allocations == 0
+	assert zst.total_frees == 0
+	assert zst.peak_live_bytes == 0
+	assert !zst.counters_overflowed
+
+	mut parent := resources.new_budget(resources.BudgetOptions{
+		limits:            resources.Limits{
+			soft: resources.finite_limit(512)
+			hard: resources.finite_limit(512)
+		}
+		max_active_leases: 8
+	})!
+	defer {
+		parent.destroy()
+	}
+
+	mut harness := unsafe { &CustomAllocHarness(voidptr(vcalloc(int(sizeof(CustomAllocHarness))))) }
+	if harness == unsafe { nil } {
+		panic('test harness allocation failed')
+	}
+	defer {
+		unsafe { free(harness) }
+	}
+
+	cfg := AllocatorConfig{
+		max_bytes:       512
+		max_alignment:   64
+		max_allocations: 4
+	}
+	mut a1 := new_heap_allocator(cfg)!
+	mut a2 := new_budgeted_allocator(cfg, mut parent)!
+	mut a3 := new_custom_allocator(cfg, AllocatorVTable{
+		alloc_fn:  custom_harness_alloc_fn
+		free_fn:   custom_harness_free_fn
+		user_data: voidptr(harness)
+	})!
+	defer {
+		a1.destroy()
+		a2.destroy()
+		a3.destroy()
+	}
+
+	s1 := a1.stats()
+	s2 := a2.stats()
+	s3 := a3.stats()
+	assert s1.allocator_id > 0 && s2.allocator_id > 0 && s3.allocator_id > 0
+	assert s1.allocator_id != s2.allocator_id
+	assert s2.allocator_id != s3.allocator_id
+	assert s1.allocator_id != s3.allocator_id
+	assert s1.epoch == 1 && s2.epoch == 1 && s3.epoch == 1
+	assert !s1.closed && !s1.counters_overflowed
+	assert s1.total_allocations == 0 && s1.total_frees == 0 && s1.peak_live_bytes == 0
+
+	mut b1 := a1.alloc(32, 16)! // backing = 47
+	mut b2 := a1.alloc(64, 32)! // backing = 95
+	st_live := a1.stats()
+	assert st_live.allocator_id == s1.allocator_id
+	assert st_live.epoch == 1
+	assert st_live.live_bytes == 96
+	assert st_live.reserved_bytes == 142
+	assert st_live.live_allocations == 2
+	assert st_live.total_allocations == 2
+	assert st_live.total_frees == 0
+	assert st_live.total_payload_bytes_allocated == 96
+	assert st_live.total_payload_bytes_freed == 0
+	assert st_live.total_backing_bytes_allocated == 142
+	assert st_live.total_backing_bytes_freed == 0
+	assert st_live.peak_live_bytes == 96
+	assert !st_live.counters_overflowed
+	assert_stats_conservation(st_live)
+
+	a1.release(mut b1)!
+	// Idempotent double-release must not alter cumulative free counters.
+	b1.close()
+	a1.release(mut b1)!
+
+	st_after_free := a1.stats()
+	assert st_after_free.live_bytes == 64
+	assert st_after_free.reserved_bytes == 95
+	assert st_after_free.live_allocations == 1
+	assert st_after_free.total_allocations == 2
+	assert st_after_free.total_frees == 1
+	assert st_after_free.total_payload_bytes_allocated == 96
+	assert st_after_free.total_payload_bytes_freed == 32
+	assert st_after_free.total_backing_bytes_allocated == 142
+	assert st_after_free.total_backing_bytes_freed == 47
+	assert st_after_free.peak_live_bytes == 96
+	assert_stats_conservation(st_after_free)
+
+	mut b3 := a1.alloc(100, 1)! // backing = 100, live = 164 -> new peak
+	st_peak := a1.stats()
+	assert st_peak.live_bytes == 164
+	assert st_peak.peak_live_bytes == 164
+	assert st_peak.total_allocations == 3
+	assert st_peak.total_frees == 1
+	assert st_peak.total_payload_bytes_allocated == 196
+	assert st_peak.total_backing_bytes_allocated == 242
+	assert_stats_conservation(st_peak)
+
+	// Closing keeps state observable and late frees still account cleanly.
+	a1.close()
+	st_closed := a1.stats()
+	assert st_closed.closed
+	assert st_closed.allocator_id == s1.allocator_id
+	assert st_closed.epoch == 1
+	assert st_closed.live_allocations == 2
+
+	b2.close()
+	b3.close()
+	st_drained := a1.stats()
+	assert st_drained.closed
+	assert st_drained.live_bytes == 0
+	assert st_drained.reserved_bytes == 0
+	assert st_drained.live_allocations == 0
+	assert st_drained.total_allocations == 3
+	assert st_drained.total_frees == 3
+	assert st_drained.total_payload_bytes_allocated == 196
+	assert st_drained.total_payload_bytes_freed == 196
+	assert st_drained.total_backing_bytes_allocated == 242
+	assert st_drained.total_backing_bytes_freed == 242
+	assert st_drained.peak_live_bytes == 164
+	assert_stats_conservation(st_drained)
+
+	a1.destroy()
+	st_destroyed := a1.stats()
+	assert st_destroyed.closed
+	assert st_destroyed.allocator_id == 0
+	assert st_destroyed.epoch == 0
+}
+
+fn test_allocator_stats_failures_and_rollbacks_do_not_increment() ! {
+	mut harness := unsafe { &CustomAllocHarness(voidptr(vcalloc(int(sizeof(CustomAllocHarness))))) }
+	if harness == unsafe { nil } {
+		panic('test harness allocation failed')
+	}
+	defer {
+		unsafe { free(harness) }
+	}
+
+	mut ca := new_custom_allocator(AllocatorConfig{
+		max_bytes:       128
+		max_alignment:   32
+		max_allocations: 2
+	}, AllocatorVTable{
+		alloc_fn:  custom_harness_alloc_fn
+		free_fn:   custom_harness_free_fn
+		user_data: voidptr(harness)
+	})!
+	mut other := new_heap_allocator(AllocatorConfig{
+		max_bytes:       128
+		max_alignment:   32
+		max_allocations: 2
+	})!
+	defer {
+		ca.destroy()
+		other.destroy()
+	}
+
+	mut b1 := ca.alloc(40, 16)! // backing = 55
+	defer {
+		b1.close()
+	}
+	before := ca.stats()
+	other_before := other.stats()
+
+	// Pre-lock validation failures.
+	if mut x := ca.alloc(0, 1) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_invalid_size)
+	}
+	if mut x := ca.alloc(8, 3) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_invalid_alignment)
+	}
+	if mut x := ca.alloc(8, 64) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_invalid_alignment)
+	}
+	if mut x := ca.alloc(max_u64, 2) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_overflow)
+	}
+
+	// Ceiling max_bytes rejection.
+	if mut x := ca.alloc(80, 1) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_limit_exceeded)
+	}
+
+	// Custom backing failure -> pending slot rollback must NOT touch cumulative counters or peak.
+	harness.fail_alloc = true
+	if mut x := ca.alloc(16, 1) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_allocation_failed)
+	}
+	harness.fail_alloc = false
+
+	// Cross-owner release rejection must NOT increment total_frees on either allocator.
+	if _ := other.release(mut b1) {
+		assert false
+	} else {
+		expect_err_code(err, err_owner_mismatch)
+	}
+
+	after := ca.stats()
+	other_after := other.stats()
+	assert after == before
+	assert other_after == other_before
+
+	// Fill remaining slot and trigger max_allocations rejection.
+	mut b2 := ca.alloc(16, 1)!
+	defer {
+		b2.close()
+	}
+	before_slots_full := ca.stats()
+	if mut x := ca.alloc(1, 1) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_limit_exceeded)
+	}
+	assert ca.stats() == before_slots_full
+
+	// Closed allocator rejection.
+	ca.close()
+	before_closed_err := ca.stats()
+	if mut x := ca.alloc(1, 1) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code(err, err_closed)
+	}
+	assert ca.stats() == before_closed_err
+
+	// Budget child denial -> pending slot rollback must NOT touch cumulative counters or peak.
+	mut tight_parent := resources.new_budget(resources.BudgetOptions{
+		limits:            resources.Limits{
+			soft: resources.finite_limit(32)
+			hard: resources.finite_limit(32)
+		}
+		max_active_leases: 2
+	})!
+	defer {
+		tight_parent.destroy()
+	}
+	mut ba := new_budgeted_allocator(AllocatorConfig{
+		max_bytes:       128
+		max_alignment:   16
+		max_allocations: 2
+	}, mut tight_parent)!
+	defer {
+		ba.destroy()
+	}
+	ba_before := ba.stats()
+	if mut x := ba.alloc(64, 1) {
+		x.close()
+		assert false
+	} else {
+		expect_err_code_and_cat(err, resources.err_limit_exceeded, .limit_exceeded)
+	}
+	assert ba.stats() == ba_before
+}
+
+fn test_allocator_stats_cumulative_overflow_saturates_without_failing() ! {
+	mut a := new_heap_allocator(AllocatorConfig{
+		max_bytes:       256
+		max_alignment:   32
+		max_allocations: 4
+	})!
+	defer {
+		a.destroy()
+	}
+
+	// Exact max_u64 boundary without overflow must NOT latch counters_overflowed.
+	a.state.mtx.lock()
+	a.state.total_allocations = max_u64 - 1
+	a.state.total_payload_bytes_allocated = max_u64 - 32
+	a.state.total_backing_bytes_allocated = max_u64 - 47
+	a.state.total_frees = max_u64 - 1
+	a.state.total_payload_bytes_freed = max_u64 - 32
+	a.state.total_backing_bytes_freed = max_u64 - 47
+	a.state.mtx.unlock()
+
+	mut exact_blk := a.alloc(32, 16)!
+	st_exact := a.stats()
+	assert !st_exact.counters_overflowed
+	assert st_exact.total_allocations == max_u64
+	assert st_exact.total_payload_bytes_allocated == max_u64
+	assert st_exact.total_backing_bytes_allocated == max_u64
+	assert st_exact.live_bytes == 32
+	assert st_exact.live_allocations == 1
+	assert st_exact.peak_live_bytes == 32
+
+	exact_blk.close()
+	st_exact_freed := a.stats()
+	assert !st_exact_freed.counters_overflowed
+	assert st_exact_freed.total_frees == max_u64
+	assert st_exact_freed.total_payload_bytes_freed == max_u64
+	assert st_exact_freed.total_backing_bytes_freed == max_u64
+	assert st_exact_freed.live_bytes == 0
+	assert st_exact_freed.live_allocations == 0
+
+	// Next valid alloc/free overflows cumulative counters: MUST succeed and saturate at max_u64.
+	mut sat_blk := a.alloc(32, 16)!
+	assert (sat_blk.address()!) % 16 == 0
+	check_overflow_block_rw(mut sat_blk)!
+
+	st_sat := a.stats()
+	assert st_sat.counters_overflowed
+	assert st_sat.total_allocations == max_u64
+	assert st_sat.total_payload_bytes_allocated == max_u64
+	assert st_sat.total_backing_bytes_allocated == max_u64
+	assert st_sat.live_bytes == 32
+	assert st_sat.live_allocations == 1
+	assert st_sat.peak_live_bytes == 32
+
+	// Live peak still tracks accurately even after cumulative counters overflowed.
+	mut sat_blk2 := a.alloc(48, 1)!
+	st_sat2 := a.stats()
+	assert st_sat2.counters_overflowed
+	assert st_sat2.live_bytes == 80
+	assert st_sat2.live_allocations == 2
+	assert st_sat2.peak_live_bytes == 80
+
+	sat_blk.close()
+	sat_blk2.close()
+	st_final := a.stats()
+	assert st_final.counters_overflowed
+	assert st_final.total_frees == max_u64
+	assert st_final.total_payload_bytes_freed == max_u64
+	assert st_final.total_backing_bytes_freed == max_u64
+	assert st_final.live_bytes == 0
+	assert st_final.reserved_bytes == 0
+	assert st_final.live_allocations == 0
+	assert st_final.peak_live_bytes == 80
+}
+
+struct StatsObserverResult {
+mut:
+	snapshots  u64
+	violations u64
+}
+
+fn stats_observer_worker(a_in &Allocator, expected_id u64, done_flag &u64, mut wg sync.WaitGroup, res_in &StatsObserverResult) {
+	defer {
+		wg.done()
+	}
+	mut res := unsafe { res_in }
+	mut prev_peak := u64(0)
+	mut prev_allocs := u64(0)
+	mut prev_frees := u64(0)
+	for stdatomic.load_u64(done_flag) == 0 {
+		st := a_in.stats()
+		res.snapshots++
+		if st.allocator_id != expected_id || st.epoch != 1 || st.counters_overflowed {
+			res.violations++
+		}
+		if st.total_allocations < st.total_frees
+			|| st.total_allocations - st.total_frees != st.live_allocations {
+			res.violations++
+		}
+		if st.total_payload_bytes_allocated < st.total_payload_bytes_freed
+			|| st.total_payload_bytes_allocated - st.total_payload_bytes_freed != st.live_bytes {
+			res.violations++
+		}
+		if st.total_backing_bytes_allocated < st.total_backing_bytes_freed {
+			res.violations++
+		}
+		if st.peak_live_bytes < st.live_bytes || st.peak_live_bytes < prev_peak {
+			res.violations++
+		}
+		if st.total_allocations < prev_allocs || st.total_frees < prev_frees {
+			res.violations++
+		}
+		prev_peak = st.peak_live_bytes
+		prev_allocs = st.total_allocations
+		prev_frees = st.total_frees
+	}
+}
+
+fn test_allocator_concurrent_stats_invariants() ! {
+	mut a := unsafe { &Allocator(voidptr(vcalloc(int(sizeof(Allocator))))) }
+	if a == unsafe { nil } {
+		panic('test allocator allocation failed')
+	}
+	unsafe {
+		*a = new_heap_allocator(AllocatorConfig{
+			max_bytes:       256
+			max_alignment:   32
+			max_allocations: 4
+		})!
+	}
+	expected_id := a.stats().allocator_id
+	assert expected_id > 0
+
+	mut done_flag := unsafe { &u64(voidptr(vcalloc(int(sizeof(u64))))) }
+	if done_flag == unsafe { nil } {
+		panic('test flag allocation failed')
+	}
+
+	mut worker_wg := sync.new_waitgroup()
+	mut observer_wg := sync.new_waitgroup()
+	worker_wg.add(4)
+	observer_wg.add(2)
+
+	mut w_results := []WorkerResult{len: 4, cap: 4}
+	mut o_results := []StatsObserverResult{len: 2, cap: 2}
+	mut w_threads := []thread{cap: 4}
+	mut o_threads := []thread{cap: 2}
+
+	for o := 0; o < 2; o++ {
+		o_threads << spawn stats_observer_worker(a, expected_id, done_flag, mut observer_wg,
+			unsafe { &o_results[o] })
+	}
+	for t := 0; t < 4; t++ {
+		w_threads << spawn alloc_worker(a, mut worker_wg, t, unsafe { &w_results[t] })
+	}
+
+	worker_wg.wait()
+	for th in w_threads {
+		th.wait()
+	}
+	stdatomic.store_u64(done_flag, 1)
+	observer_wg.wait()
+	for th in o_threads {
+		th.wait()
+	}
+
+	mut total_successes := 0
+	mut total_unexpected := 0
+	for r in w_results {
+		total_successes += r.successes
+		total_unexpected += r.unexpected_errors
+	}
+	mut total_snapshots := u64(0)
+	mut total_violations := u64(0)
+	for r in o_results {
+		total_snapshots += r.snapshots
+		total_violations += r.violations
+	}
+	unsafe {
+		w_results.free()
+		o_results.free()
+		w_threads.free()
+		o_threads.free()
+		free(worker_wg)
+		free(observer_wg)
+		free(done_flag)
+	}
+
+	assert total_successes > 0
+	assert total_unexpected == 0
+	assert total_snapshots > 0
+	assert total_violations == 0
+
+	final_st := a.stats()
+	assert final_st.allocator_id == expected_id
+	assert final_st.epoch == 1
+	assert !final_st.counters_overflowed
+	assert final_st.live_bytes == 0
+	assert final_st.reserved_bytes == 0
+	assert final_st.live_allocations == 0
+	assert final_st.total_allocations == u64(total_successes)
+	assert final_st.total_frees == u64(total_successes)
+	assert final_st.total_payload_bytes_allocated == u64(total_successes) * 32
+	assert final_st.total_payload_bytes_freed == u64(total_successes) * 32
+	assert final_st.total_backing_bytes_allocated == u64(total_successes) * 47
+	assert final_st.total_backing_bytes_freed == u64(total_successes) * 47
+	assert final_st.peak_live_bytes >= 32
+	assert final_st.peak_live_bytes <= final_st.max_bytes
+	a.destroy()
+	unsafe { free(a) }
 }

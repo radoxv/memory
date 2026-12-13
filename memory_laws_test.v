@@ -194,6 +194,15 @@ fn test_law_allocator_accounting_oracle() ! {
 	mut oracle_live_bytes := u64(0)
 	mut oracle_reserved := u64(0)
 	mut oracle_live_count := u64(0)
+	mut oracle_total_allocs := u64(0)
+	mut oracle_total_frees := u64(0)
+	mut oracle_total_payload_alloc := u64(0)
+	mut oracle_total_payload_freed := u64(0)
+	mut oracle_total_backing_alloc := u64(0)
+	mut oracle_total_backing_freed := u64(0)
+	mut oracle_peak_live_bytes := u64(0)
+	expected_id := alloc.stats().allocator_id
+	assert expected_id > 0
 	aligns := [u64(1), 2, 4, 8, 16, 32, 64]!
 
 	for step := 0; step < 200; step++ {
@@ -218,6 +227,12 @@ fn test_law_allocator_accounting_oracle() ! {
 				oracle_live_bytes += size
 				oracle_reserved += total
 				oracle_live_count++
+				oracle_total_allocs++
+				oracle_total_payload_alloc += size
+				oracle_total_backing_alloc += total
+				if oracle_live_bytes > oracle_peak_live_bytes {
+					oracle_peak_live_bytes = oracle_live_bytes
+				}
 			} else {
 				if should_succeed {
 					assert false, 'seed=${seed} step=${step}'
@@ -237,12 +252,31 @@ fn test_law_allocator_accounting_oracle() ! {
 			oracle_live_bytes -= slot_size[idx]
 			oracle_reserved -= slot_reserved[idx]
 			oracle_live_count--
+			oracle_total_frees++
+			oracle_total_payload_freed += slot_size[idx]
+			oracle_total_backing_freed += slot_reserved[idx]
 		}
 
 		st := alloc.stats()
+		assert st.allocator_id == expected_id, 'seed=${seed} step=${step}'
+		assert st.epoch == 1, 'seed=${seed} step=${step}'
+		assert !st.counters_overflowed, 'seed=${seed} step=${step}'
 		assert st.live_bytes == oracle_live_bytes, 'seed=${seed} step=${step}'
 		assert st.reserved_bytes == oracle_reserved, 'seed=${seed} step=${step}'
 		assert st.live_allocations == oracle_live_count, 'seed=${seed} step=${step}'
+		assert st.total_allocations == oracle_total_allocs, 'seed=${seed} step=${step}'
+		assert st.total_frees == oracle_total_frees, 'seed=${seed} step=${step}'
+		assert st.total_payload_bytes_allocated == oracle_total_payload_alloc, 'seed=${seed} step=${step}'
+		assert st.total_payload_bytes_freed == oracle_total_payload_freed, 'seed=${seed} step=${step}'
+		assert st.total_backing_bytes_allocated == oracle_total_backing_alloc, 'seed=${seed} step=${step}'
+		assert st.total_backing_bytes_freed == oracle_total_backing_freed, 'seed=${seed} step=${step}'
+		assert st.peak_live_bytes == oracle_peak_live_bytes, 'seed=${seed} step=${step}'
+		assert st.total_allocations - st.total_frees == st.live_allocations, 'seed=${seed} step=${step}'
+		assert st.total_payload_bytes_allocated - st.total_payload_bytes_freed == st.live_bytes, 'seed=${seed} step=${step}'
+		assert st.total_backing_bytes_allocated - st.total_backing_bytes_freed == st.reserved_bytes, 'seed=${seed} step=${step}'
+		assert st.peak_live_bytes >= st.live_bytes, 'seed=${seed} step=${step}'
+		assert st.total_backing_bytes_allocated >= st.total_payload_bytes_allocated, 'seed=${seed} step=${step}'
+		assert st.total_backing_bytes_freed >= st.total_payload_bytes_freed, 'seed=${seed} step=${step}'
 		assert st.live_bytes <= st.reserved_bytes, 'seed=${seed} step=${step}'
 		assert st.reserved_bytes <= st.max_bytes, 'seed=${seed} step=${step}'
 	}
