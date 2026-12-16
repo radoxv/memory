@@ -61,7 +61,7 @@ lsan: vmod-shim
 	done
 
 # These suites spawn workers. Disable ASLR for GCC TSan's shadow memory.
-TSAN_TESTS := memory_test.v pool/pool_test.v
+TSAN_TESTS := memory_test.v pool/pool_test.v pool/magazine_test.v
 
 tsan: vmod-shim
 	@mkdir -p .build/tsan
@@ -78,7 +78,7 @@ tsan: vmod-shim
 ext-probe: vmod-shim
 	@tmp='$(CURDIR)/.build/ext-probe.'$$$$; mkdir "$$tmp"; \
 	trap 'rm -rf "$$tmp"' EXIT; \
-	printf 'module main\nimport memory\nimport memory.layout\nimport memory.arena\nimport memory.pool\nimport memory.mapped\nimport memory.virtual\nimport base.errors\nimport base.resources\nfn probe() ! {\n\t_ = memory.version\n\t_ = memory.align_of[u64]()\n\tmut b := resources.new_budget(resources.BudgetOptions{ limits: resources.Limits{ soft: resources.finite_limit(4096), hard: resources.finite_limit(4096) }, max_active_leases: 8 })!\n\tdefer { b.destroy() }\n\tmut buf := memory.aligned_with_budget[u64](8, 64, mut b)!\n\tdefer { buf.destroy() }\n\tmut soa := layout.new_soa_columns[f32](3, 4, 32)!\n\tdefer { soa.destroy() }\n\tmut blk := layout.block[u16]([u16(1), 2, 3], 4, 16)!\n\tdefer { blk.destroy() }\n\tmut ar := arena.new(arena.ArenaConfig{ capacity: 256, base_alignment: 16, max_mark_depth: 4, zero_on_reset: true })!\n\tdefer { ar.destroy() }\n\tmut pl := pool.new_pool[u64](pool.PoolConfig{ capacity: 2, zero_on_release: true })!\n\tdefer { pl.destroy() }\n\tmut sl := pool.new_slab[u32](pool.SlabConfig{ capacity: 4, alignment: 16, zero_on_remove: true })!\n\tdefer { sl.destroy() }\n\t_ = mapped.page_size()\n\t_ = virtual.probe_capabilities()\n}\nfn main() {\n\tprobe() or { errors.destroy_error(err) }\n}\n' > "$$tmp/ext_probe.v"; \
+	printf 'module main\nimport memory\nimport memory.layout\nimport memory.arena\nimport memory.pool\nimport memory.mapped\nimport memory.virtual\nimport base.errors\nimport base.resources\nfn probe() ! {\n\t_ = memory.version\n\t_ = memory.align_of[u64]()\n\tmut b := resources.new_budget(resources.BudgetOptions{ limits: resources.Limits{ soft: resources.finite_limit(4096), hard: resources.finite_limit(4096) }, max_active_leases: 8 })!\n\tdefer { b.destroy() }\n\tmut buf := memory.aligned_with_budget[u64](8, 64, mut b)!\n\tdefer { buf.destroy() }\n\tmut soa := layout.new_soa_columns[f32](3, 4, 32)!\n\tdefer { soa.destroy() }\n\tmut blk := layout.block[u16]([u16(1), 2, 3], 4, 16)!\n\tdefer { blk.destroy() }\n\tmut ar := arena.new(arena.ArenaConfig{ capacity: 256, base_alignment: 16, max_mark_depth: 4, zero_on_reset: true })!\n\tdefer { ar.destroy() }\n\tmut da := arena.new_double_arena(arena.ArenaConfig{ capacity: 256, base_alignment: 16, max_mark_depth: 4, zero_on_reset: true })!\n\tdefer { da.destroy() }\n\tmut pl := pool.new_pool[u64](pool.PoolConfig{ capacity: 4, zero_on_release: true })!\n\tdefer { pl.destroy() }\n\tmut mag := pool.new_pool_magazine[u64](pl, pool.PoolMagazineConfig{ batch_cap: 2 })!\n\tdefer { mag.destroy() }\n\tmut sl := pool.new_slab[u32](pool.SlabConfig{ capacity: 4, alignment: 16, zero_on_remove: true })!\n\tdefer { sl.destroy() }\n\tmut tl := pool.new_tlsf(pool.TlsfConfig{ capacity: 256, base_alignment: 16, max_allocations: 8, zero_on_release: true })!\n\tdefer { tl.destroy() }\n\t_ = mapped.page_size()\n\t_ = virtual.probe_capabilities()\n}\nfn main() {\n\tprobe() or { errors.destroy_error(err) }\n}\n' > "$$tmp/ext_probe.v"; \
 	VMODULES='$(VMODULES_PATH)' '$(V)' -W -check "$$tmp/ext_probe.v"; \
 	VMODULES='$(VMODULES_PATH)' '$(V)' -W -gc none -check "$$tmp/ext_probe.v"
 

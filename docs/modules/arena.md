@@ -3,9 +3,9 @@
 - **Import:** `import memory.arena`
 - **Directory:** `arena/` (`module arena`)
 - **Runtime imports:** `memory`, `base.errors`, `base.resources`, `sync.stdatomic` (vlib).
-- **Canonical owner of:** `ArenaConfig`, `Arena`, `Mark`, `Scratch`, `RegionConfig`, `Region`.
+- **Canonical owner of:** `ArenaConfig`, `Arena`, `Mark`, `FrontMark`, `BackMark`, `DoubleArena`, `Scratch`, `RegionConfig`, `Region`.
 
-Provides explicit bounded bump allocation, nested branch-safe checkpoint rollback (`Mark` / `reset_to`), reusable temporary scratchpads (`Scratch`), and bulk regions with explicit LIFO non-memory finalization (`Region`). Complements V's `vlib/arena` (which hooks the thread-local global allocator via `push()`/`pop()`) without hijacking global V allocations.
+Provides explicit bounded bump allocation, nested branch-safe checkpoint rollback (`Mark` / `reset_to`), double-ended shared-buffer arenas (`DoubleArena` with `FrontMark` / `BackMark`), reusable temporary scratchpads (`Scratch`), and bulk regions with explicit LIFO non-memory finalization (`Region`). Complements V's `vlib/arena` (which hooks the thread-local global allocator via `push()`/`pop()`) without hijacking global V allocations.
 
 ## Error Codes (`10200..10299`)
 
@@ -54,3 +54,14 @@ Provides explicit bounded bump allocation, nested branch-safe checkpoint rollbac
 - `close()` — transitions `.open -> .closing` **before** running callbacks (preventing reentrant `close`/`alloc`/`defer_cleanup`/`destroy`), executes registered finalizers in strict **reverse registration order (LIFO)** while pre-existing arena bytes remain readable, then resets the arena and transitions to `.closed`. Strictly idempotent.
 - `destroy()` — calls `close()` if `.open`, no-op if `.closing` (reentrant safety), then frees arena and finalizer table idempotently. Always call `destroy()` under `-gc none` to free backing memory.
 - `is_closed() bool`, `finalizer_count() int`, `used_bytes() u64`, `capacity_bytes() u64`.
+
+### `DoubleArena`, `FrontMark`, & `BackMark` (Double-Ended Arena)
+- `new_double_arena(cfg ArenaConfig) !DoubleArena`, `new_double_arena_with_budget(cfg ArenaConfig, mut budget resources.Budget) !DoubleArena` — single aligned backing buffer with two converging cursors (`0 <= front <= back <= capacity`) and independent per-end bounded mark stacks (`max_mark_depth` per end). Thread-confined (not thread-safe).
+- `FrontMark` / `BackMark`: distinct zero-allocation value types (`offset() u64`, `generation() u64`, `is_valid() bool`) preventing cross-end mark confusion at compile time.
+- Operations:
+  - `alloc_front_bytes(size u64, align u64) !memory.MutView[u8]`, `alloc_front_slice[T](count int, align u64) !memory.MutView[T]` — grow upward from `front` using `memory.align_up`; reject collision against `back` with `err_out_of_memory` atomically.
+  - `alloc_back_bytes(size u64, align u64) !memory.MutView[u8]`, `alloc_back_slice[T](count int, align u64) !memory.MutView[T]` — check `size <= back - front` before subtraction (zero `u64` underflow), align downward via `memory.align_down`, and reject `aligned_addr < front_addr` with `err_out_of_memory` atomically.
+  - `mark_front() !FrontMark`, `mark_back() !BackMark` — O(1), 0 allocations; fail closed with `err_mark_depth_exceeded` when that end's stack is full.
+  - `reset_front_to(m FrontMark) !`, `reset_back_to(m BackMark) !` — O(1) independent per-end rollback consuming `m` and its same-end descendants while preserving ancestor marks and the opposite end's allocations and marks; scrub rewound bytes when `zero_on_reset: true`.
+  - `reset_front() !`, `reset_back() !`, `reset() !` — rewind one end (bumping only that end's generation) or both ends, scrubbing live bytes when `zero_on_reset: true`.
+  - `front_used_bytes() u64`, `back_used_bytes() u64`, `used_bytes() u64`, `peak_used_bytes() u64`, `capacity_bytes() u64`, `remaining_bytes() u64`, `front_mark_depth() int`, `back_mark_depth() int`, `front_generation() u64`, `back_generation() u64`, `owns_front_ptr(ptr) bool`, `owns_back_ptr(ptr) bool`, `owns_ptr(ptr) bool`, `is_valid() bool`, `destroy()`.

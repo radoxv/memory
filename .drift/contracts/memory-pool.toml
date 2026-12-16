@@ -1,6 +1,6 @@
 drift = "0.3"
 id = "memory-pool"
-intent = "Verify homogeneous Pool conservation and idempotent Lease release, zeroization before reuse, size-classed BufferPool spill policies, and bitmap Slab stale/cross-slab SlotToken rejection in memory.pool."
+intent = "Verify homogeneous Pool conservation, idempotent Lease release, per-worker PoolMagazine batch accounting, size-classed BufferPool spill policies, bitmap Slab token rejection, and TlsfAllocator coalescing, realloc_in_place, and generation guards in memory.pool."
 
 [use]
 profile = "memory-api@1"
@@ -125,6 +125,94 @@ then.ok = false
 then.error_code = "10305"
 then.category = "conflict"
 then.int_output = 42
+
+[cases.magazine-batch-accounting-and-flush]
+at = ["unit"]
+writes = []
+when.operation = "magazine_batch_flush"
+when.int_limit = 12
+when.int_arg = 8
+then.ok = true
+then.error_code = ""
+then.int_output = 3
+then.int_secondary = 8
+then.int_tertiary = 12
+
+[cases.magazine-foreign-lease-rejected-atomic]
+at = ["unit"]
+writes = []
+when.operation = "magazine_foreign_lease"
+when.int_limit = 4
+when.int_input = 777
+then.ok = false
+then.error_code = "10305"
+then.category = "conflict"
+then.int_output = 777
+then.bool_output = true
+
+[cases.magazine-closed-pool-denies-acquire-and-destroys-safely]
+at = ["unit"]
+writes = []
+when.operation = "magazine_closed_pool"
+when.int_limit = 4
+when.int_input = 555
+then.ok = false
+then.error_code = "10303"
+then.category = "closed"
+then.int_output = 555
+then.bool_output = false
+
+[cases.tlsf-coalesce-and-full-capacity-recovery]
+at = ["unit"]
+writes = []
+when.operation = "tlsf_coalesce_full"
+when.int_limit = 4096
+when.int_input = 100
+when.int_arg = 200
+when.int_extra = 300
+then.ok = true
+then.error_code = ""
+then.int_output = 1
+then.int_secondary = 4096
+then.int_tertiary = 0
+
+[cases.tlsf-stale-and-cross-allocator-handle-rejected]
+at = ["unit"]
+writes = []
+when.operation = "tlsf_stale_cross_handle"
+when.int_limit = 1024
+when.int_input = 64
+then.ok = false
+then.error_code = "10305"
+then.category = "conflict"
+then.bool_output = true
+then.bool_secondary = false
+
+[cases.tlsf-realloc-in-place-grow-and-shrink]
+at = ["unit"]
+writes = []
+when.operation = "tlsf_realloc_in_place"
+when.int_limit = 1024
+when.int_input = 64
+when.int_arg = 120
+when.int_extra = 32
+then.ok = true
+then.error_code = ""
+then.int_output = 120
+then.int_secondary = 32
+then.bool_output = false
+then.bool_secondary = true
+
+[cases.tlsf-zero-on-release-scrubs-before-reuse]
+at = ["unit"]
+writes = []
+when.operation = "tlsf_zero_reuse"
+when.int_limit = 1024
+when.int_input = 256
+then.ok = true
+then.error_code = ""
+then.int_output = 0
+then.bool_output = true
 
 [approval]
 behavior_ref = "dr2b:93d141833ad1"

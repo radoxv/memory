@@ -4,6 +4,11 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Add explicit caller-owned per-worker `PoolMagazine[T]` (`PoolMagazineConfig`, `new_pool_magazine`, `acquire`, `try_acquire`, `release`, `flush`, `cached`, `batch_cap`, `destroy`) in `memory.pool` with batch refill/drain hysteresis, per-slot atomic lock-bit synchronization on `Lease[T]` (preserving concurrent `get`/`set` safety without central mutex contention), exact `PoolStats.magazine_retained` / `Pool.magazine_retained()` accounting (`in_use + magazine_retained + available == capacity`), safe cross-thread lease release, and TSan-verified multi-worker concurrency.
+- Add `DoubleArena` (`FrontMark`, `BackMark`, `new_double_arena`, `new_double_arena_with_budget`) in `memory.arena` with converging `align_up` front and overflow/underflow-safe `align_down` back allocation over a single backing buffer, strict collision detection, independent per-end mark rollback and generations, and optional `zero_on_reset`.
+- Add fixed-buffer `TlsfAllocator` (`TlsfConfig`, `TlsfHandle`, `TlsfReallocOutcome`, `TlsfStats`, `new_tlsf`, `new_tlsf_with_budget`) in `memory.pool` with two-level segregated bitmaps (`fl_bitmap u32`, `sl_bitmap []u32`), strict O(1) metadata `alloc`/`release`/`realloc_in_place` (including bounded constant-depth exact-bin and over-aligned probing), immediate left+right boundary-tag coalescing, non-resurrecting generation-guarded handles (permanent retirement at `max_u64`), optional release-time volatile scrubbing, and fragmentation telemetry (`external_fragmentation_ppm`).
+- Enable `attach_drift_evidence: true` in `.github/workflows/release.yml`, add `pool/magazine_test.v` to `make tsan`, extend `make ext-probe` and DRIFT behaviour contracts (`memory-arena`, `memory-pool`) for `0.3.0`.
+
 ## 0.2.0
 
 - Harden `zeroize_raw_bytes` in `memory`, `memory.pool`, and `memory.arena` (`zero_on_reset`) against compiler Dead-Store Elimination (DSE) under `-prod` (`-O2`/`-O3`/`-flto`) using Pure-V `volatile` byte stores and `@[noinline]`, keeping software zeroization honestly documented as best-effort with respect to CPU caches, register spills, and OS swap.

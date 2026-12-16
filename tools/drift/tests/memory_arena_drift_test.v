@@ -61,7 +61,9 @@ fn run_arena_case(mut ctx drift_v.DriftContext, case_id string) ! {
 	mut category := ''
 	mut int_out := i64(0)
 	mut int_sec := i64(0)
+	mut int_ter := i64(0)
 	mut bool_out := false
+	mut bool_sec := false
 	mut items_out := []json2.Any{}
 
 	match op {
@@ -302,6 +304,133 @@ fn run_arena_case(mut ctx drift_v.DriftContext, case_id string) ! {
 			int_out = i64(r.finalizer_count())
 			r.destroy()
 		}
+		'double_arena_collision' {
+			limit := u64(ctx.when_int(case_id, 'int_limit')!)
+			f_sz := u64(ctx.when_int(case_id, 'int_input')!)
+			b_sz := u64(ctx.when_int(case_id, 'int_arg')!)
+			b_align := u64(ctx.when_int(case_id, 'int_extra')!)
+			mut da := arena.new_double_arena(arena.ArenaConfig{
+				capacity:       limit
+				base_alignment: 64
+				max_mark_depth: 4
+				zero_on_reset:  false
+			})!
+			_ = da.alloc_front_bytes(f_sz, 16)!
+			_ = da.alloc_back_bytes(b_sz, b_align)!
+			if _ := da.alloc_back_bytes(16, b_align) {
+			} else {
+				ok = false
+				err_code = '${errors.code_of(err)}'
+				category = errors.code_name(errors.category_of(err))
+				errors.destroy_error(err)
+			}
+			int_out = i64(da.front_used_bytes())
+			int_sec = i64(da.back_used_bytes())
+			int_ter = i64(da.remaining_bytes())
+			da.destroy()
+		}
+		'double_arena_independent_marks' {
+			limit := u64(ctx.when_int(case_id, 'int_limit')!)
+			f_sz := u64(ctx.when_int(case_id, 'int_input')!)
+			b_sz := u64(ctx.when_int(case_id, 'int_arg')!)
+			mut da := arena.new_double_arena(arena.ArenaConfig{
+				capacity:       limit
+				base_alignment: 64
+				max_mark_depth: 4
+				zero_on_reset:  false
+			})!
+			fm1 := da.mark_front()!
+			_ = da.alloc_front_bytes(f_sz, 16)!
+			bm1 := da.mark_back()!
+			_ = da.alloc_back_bytes(b_sz, 16)!
+			bm2 := da.mark_back()!
+			_ = da.alloc_back_bytes(b_sz, 16)!
+			da.reset_back_to(bm2)!
+			int_out = i64(da.front_used_bytes())
+			int_sec = i64(da.back_used_bytes())
+			da.reset_front_to(fm1)!
+			da.reset_back_to(bm1)!
+			int_ter = i64(da.used_bytes())
+			da.destroy()
+		}
+		'double_arena_stale_marks' {
+			limit := u64(ctx.when_int(case_id, 'int_limit')!)
+			sz := u64(ctx.when_int(case_id, 'int_input')!)
+			cfg := arena.ArenaConfig{
+				capacity:       limit
+				base_alignment: 64
+				max_mark_depth: 4
+				zero_on_reset:  false
+			}
+			mut a := arena.new_double_arena(cfg)!
+			mut b := arena.new_double_arena(cfg)!
+			// Give both arenas matching depth-0 marks so arena_id mismatch is strictly isolated,
+			// and also exercise a consumed mark replaced at the same depth.
+			bm_local := a.mark_back()!
+			_ = a.alloc_back_bytes(sz, 16)!
+			a.reset_back_to(bm_local)!
+			_ = a.mark_back()!
+			_ = a.alloc_back_bytes(sz, 16)!
+			bm_other := b.mark_back()!
+			bool_out = bm_other.is_valid() && a.back_mark_depth() == 1
+			// First confirm consumed bm_local at same depth is rejected.
+			if _ := a.reset_back_to(bm_local) {
+				bool_out = false
+			} else {
+				errors.destroy_error(err)
+			}
+			// Now verify matching-depth foreign bm_other is rejected with err_invalid_mark.
+			if _ := a.reset_back_to(bm_other) {
+			} else {
+				ok = false
+				err_code = '${errors.code_of(err)}'
+				category = errors.code_name(errors.category_of(err))
+				errors.destroy_error(err)
+			}
+			int_out = i64(a.back_used_bytes())
+			a.destroy()
+			b.destroy()
+		}
+		'double_arena_zero_reset_back' {
+			limit := u64(ctx.when_int(case_id, 'int_limit')!)
+			f_sz := u64(ctx.when_int(case_id, 'int_input')!)
+			b_sz := u64(ctx.when_int(case_id, 'int_arg')!)
+			mut da := arena.new_double_arena(arena.ArenaConfig{
+				capacity:       limit
+				base_alignment: 64
+				max_mark_depth: 4
+				zero_on_reset:  true
+			})!
+			mut fv := da.alloc_front_bytes(f_sz, 16)!
+			for i := 0; i < fv.len(); i++ {
+				fv.set(i, 0xAA)!
+			}
+			mut bv := da.alloc_back_bytes(b_sz, 16)!
+			for i := 0; i < bv.len(); i++ {
+				bv.set(i, 0x55)!
+			}
+			da.reset_back()!
+			int_out = i64(da.front_used_bytes())
+			int_sec = i64(da.back_used_bytes())
+			mut front_intact := true
+			for i := 0; i < fv.len(); i++ {
+				if fv.at(i)! != 0xAA {
+					front_intact = false
+					break
+				}
+			}
+			bool_out = front_intact
+			bv2 := da.alloc_back_bytes(b_sz, 16)!
+			mut back_zero := true
+			for i := 0; i < bv2.len(); i++ {
+				if bv2.at(i)! != 0 {
+					back_zero = false
+					break
+				}
+			}
+			bool_sec = back_zero
+			da.destroy()
+		}
 		else {
 			return error('unsupported operation: ${op}')
 		}
@@ -313,7 +442,9 @@ fn run_arena_case(mut ctx drift_v.DriftContext, case_id string) ! {
 	obs_map['category'] = json2.Any(category)
 	obs_map['int_output'] = json2.Any(int_out)
 	obs_map['int_secondary'] = json2.Any(int_sec)
+	obs_map['int_tertiary'] = json2.Any(int_ter)
 	obs_map['bool_output'] = json2.Any(bool_out)
+	obs_map['bool_secondary'] = json2.Any(bool_sec)
 	obs_map['items'] = json2.Any(items_out)
 	obs := json2.Any(obs_map).json_str()
 	defer {
@@ -345,6 +476,10 @@ fn test_memory_arena_contract() ! {
 		'scratch-clone-bytes-survives-reset',
 		'region-lifo-finalizers-and-idempotent-close',
 		'region-finalizers-full-atomic',
+		'double-arena-front-back-collision-atomic',
+		'double-arena-independent-marks-rollback',
+		'double-arena-stale-and-cross-arena-marks-rejected',
+		'double-arena-zero-on-reset-back-preserves-front',
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'memory-arena'
