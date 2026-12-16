@@ -1192,9 +1192,12 @@ pub fn new_slab[T](cfg SlabConfig) !Slab[T] {
 	}
 	mut buf := memory.aligned[T](cfg.capacity, cfg.alignment) or {
 		code := err.code()
-		unsafe { err.free() }
+		errors.destroy_error(err)
 		if code == memory.err_overflow {
 			return errors.new_literal(err_overflow, .invalid_input, 'slab allocation size overflow')
+		}
+		if code == memory.err_allocation_failed {
+			return errors.new_literal(err_allocation_failed, .unavailable, 'slab backing allocation failed')
 		}
 		return errors.new_literal(err_invalid_config, .invalid_input, 'slab allocation failed')
 	}

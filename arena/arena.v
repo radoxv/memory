@@ -138,7 +138,7 @@ mut:
 // new constructs a bounded Arena from explicit ArenaConfig.
 pub fn new(cfg ArenaConfig) !Arena {
 	cfg.validate()!
-	if cfg.capacity > u64(max_int) {
+	if cfg.capacity > u64(max_int) - (cfg.base_alignment - 1) {
 		return errors.new_literal(err_overflow, .invalid_input, 'arena capacity exceeds max_int')
 	}
 	id := next_arena_id()!
@@ -165,7 +165,7 @@ pub fn new(cfg ArenaConfig) !Arena {
 // new_with_budget constructs a bounded Arena after reserving its backing bytes from budget.
 pub fn new_with_budget(cfg ArenaConfig, mut budget resources.Budget) !Arena {
 	cfg.validate()!
-	if cfg.capacity > u64(max_int) {
+	if cfg.capacity > u64(max_int) - (cfg.base_alignment - 1) {
 		return errors.new_literal(err_overflow, .invalid_input, 'arena capacity exceeds max_int')
 	}
 	id := next_arena_id()!
@@ -178,6 +178,10 @@ pub fn new_with_budget(cfg ArenaConfig, mut budget resources.Budget) !Arena {
 		if code == resources.err_closed {
 			errors.destroy_error(err)
 			return errors.new_literal(err_closed, .closed, 'budget is closed')
+		}
+		if code == memory.err_overflow || code == resources.err_overflow {
+			errors.destroy_error(err)
+			return errors.new_literal(err_overflow, .invalid_input, 'arena backing size overflow')
 		}
 		return err
 	}

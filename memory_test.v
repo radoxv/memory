@@ -1292,7 +1292,7 @@ mut:
 	violations u64
 }
 
-fn stats_observer_worker(a_in &Allocator, expected_id u64, done_flag &u64, mut wg sync.WaitGroup, res_in &StatsObserverResult) {
+fn stats_observer_worker(a_in &Allocator, expected_id u64, ready_observers &u64, done_flag &u64, mut wg sync.WaitGroup, res_in &StatsObserverResult) {
 	defer {
 		wg.done()
 	}
@@ -1300,7 +1300,8 @@ fn stats_observer_worker(a_in &Allocator, expected_id u64, done_flag &u64, mut w
 	mut prev_peak := u64(0)
 	mut prev_allocs := u64(0)
 	mut prev_frees := u64(0)
-	for stdatomic.load_u64(done_flag) == 0 {
+	stdatomic.add_u64(ready_observers, 1)
+	for {
 		st := a_in.stats()
 		res.snapshots++
 		if st.allocator_id != expected_id || st.epoch != 1 || st.counters_overflowed {
@@ -1326,6 +1327,9 @@ fn stats_observer_worker(a_in &Allocator, expected_id u64, done_flag &u64, mut w
 		prev_peak = st.peak_live_bytes
 		prev_allocs = st.total_allocations
 		prev_frees = st.total_frees
+		if stdatomic.load_u64(done_flag) != 0 {
+			break
+		}
 	}
 }
 
@@ -1344,8 +1348,19 @@ fn test_allocator_concurrent_stats_invariants() ! {
 	expected_id := a.stats().allocator_id
 	assert expected_id > 0
 
+	mut ready_observers := unsafe { &u64(voidptr(vcalloc(int(sizeof(u64))))) }
+	if ready_observers == unsafe { nil } {
+		a.destroy()
+		unsafe { free(a) }
+		panic('test ready_observers allocation failed')
+	}
 	mut done_flag := unsafe { &u64(voidptr(vcalloc(int(sizeof(u64))))) }
 	if done_flag == unsafe { nil } {
+		a.destroy()
+		unsafe {
+			free(ready_observers)
+			free(a)
+		}
 		panic('test flag allocation failed')
 	}
 
@@ -1360,8 +1375,10 @@ fn test_allocator_concurrent_stats_invariants() ! {
 	mut o_threads := []thread{cap: 2}
 
 	for o := 0; o < 2; o++ {
-		o_threads << spawn stats_observer_worker(a, expected_id, done_flag, mut observer_wg,
-			unsafe { &o_results[o] })
+		o_threads << spawn stats_observer_worker(a, expected_id, ready_observers, done_flag, mut
+			observer_wg, unsafe { &o_results[o] })
+	}
+	for stdatomic.load_u64(ready_observers) < 2 {
 	}
 	for t := 0; t < 4; t++ {
 		w_threads << spawn alloc_worker(a, mut worker_wg, t, unsafe { &w_results[t] })
@@ -1396,6 +1413,7 @@ fn test_allocator_concurrent_stats_invariants() ! {
 		o_threads.free()
 		free(worker_wg)
 		free(observer_wg)
+		free(ready_observers)
 		free(done_flag)
 	}
 

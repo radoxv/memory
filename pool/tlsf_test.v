@@ -610,3 +610,47 @@ fn test_law_tlsf_50000_op_differential_oracle() ! {
 	}
 	run_tlsf_50k_oracle(mut t, pool_cap, max_live)!
 }
+
+fn test_tlsf_external_fragmentation_ppm_large_u64_no_overflow() {
+	s_half := TlsfStats{
+		free_bytes:         u64(1) << 50
+		largest_free_block: u64(1) << 49
+	}
+	assert s_half.external_fragmentation_ppm() == 500_000
+
+	s_full := TlsfStats{
+		free_bytes:         max_u64
+		largest_free_block: 0
+	}
+	assert s_full.external_fragmentation_ppm() == 1_000_000
+
+	s_almost := TlsfStats{
+		free_bytes:         max_u64
+		largest_free_block: 1
+	}
+	assert s_almost.external_fragmentation_ppm() == 999_999
+
+	s_three_quarters := TlsfStats{
+		free_bytes:         max_u64
+		largest_free_block: max_u64 / 4
+	}
+	assert s_three_quarters.external_fragmentation_ppm() == 750_000
+
+	// Direct threshold boundary: max_u64 / 1_000_000 - 1, ==, and + 1 (fast vs slow path parity).
+	thresh := max_u64 / 1_000_000
+	s_below := TlsfStats{
+		free_bytes:         thresh * 2
+		largest_free_block: thresh + 1
+	}
+	assert s_below.external_fragmentation_ppm() == ((thresh - 1) * 1_000_000) / (thresh * 2)
+	s_at := TlsfStats{
+		free_bytes:         thresh * 2
+		largest_free_block: thresh
+	}
+	assert s_at.external_fragmentation_ppm() == 500_000
+	s_above := TlsfStats{
+		free_bytes:         (thresh + 1) * 2
+		largest_free_block: thresh + 1
+	}
+	assert s_above.external_fragmentation_ppm() == 500_000
+}
