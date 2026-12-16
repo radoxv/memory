@@ -1,6 +1,6 @@
 drift = "0.3"
 id = "memory-arena"
-intent = "Verify bounded arena OOM atomicity, nested branch-safe Mark rollback, cross-arena/stale mark rejection, Scratch promotion, and Region LIFO finalization in memory.arena."
+intent = "Verify bounded arena OOM atomicity, nested branch-safe Mark rollback, cross-arena/stale mark rejection, Scratch promotion, Region LIFO finalization, and DoubleArena front/back collision and independent rollback in memory.arena."
 
 [use]
 profile = "memory-api@1"
@@ -118,6 +118,60 @@ then.ok = false
 then.error_code = "10211"
 then.category = "limit_exceeded"
 then.int_output = 2
+
+[cases.double-arena-front-back-collision-atomic]
+at = ["unit"]
+writes = []
+when.operation = "double_arena_collision"
+when.int_limit = 128
+when.int_input = 48
+when.int_arg = 48
+when.int_extra = 32
+then.ok = false
+then.error_code = "10204"
+then.category = "limit_exceeded"
+then.int_output = 48
+then.int_secondary = 64
+then.int_tertiary = 16
+
+[cases.double-arena-independent-marks-rollback]
+at = ["unit"]
+writes = []
+when.operation = "double_arena_independent_marks"
+when.int_limit = 256
+when.int_input = 32
+when.int_arg = 48
+then.ok = true
+then.error_code = ""
+then.int_output = 32
+then.int_secondary = 48
+then.int_tertiary = 0
+
+[cases.double-arena-stale-and-cross-arena-marks-rejected]
+at = ["unit"]
+writes = []
+when.operation = "double_arena_stale_marks"
+when.int_limit = 256
+when.int_input = 32
+then.ok = false
+then.error_code = "10205"
+then.category = "conflict"
+then.int_output = 32
+then.bool_output = true
+
+[cases.double-arena-zero-on-reset-back-preserves-front]
+at = ["unit"]
+writes = []
+when.operation = "double_arena_zero_reset_back"
+when.int_limit = 128
+when.int_input = 48
+when.int_arg = 32
+then.ok = true
+then.error_code = ""
+then.int_output = 48
+then.int_secondary = 0
+then.bool_output = true
+then.bool_secondary = true
 
 [approval]
 behavior_ref = "dr2b:cb0bcc92bebc"

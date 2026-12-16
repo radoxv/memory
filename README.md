@@ -93,8 +93,8 @@ buffer to a helper also avoids [V 0.5.3 heap promotion under `-gc none`](docs/ow
 | :--- | :--- | :--- |
 | [Memory](docs/modules/memory.md) | `import memory` | Owning buffers, borrowed views, checked alignment/copies, and budgeted allocation |
 | [Layout](docs/modules/layout.md) | `import memory.layout` | Alignment and padding audits, false-sharing isolation, and SoA/AoSoA layouts |
-| [Arena](docs/modules/arena.md) | `import memory.arena` | Bounded bump allocation, mark rollback, reusable scratch space, and region finalizers |
-| [Pool](docs/modules/pool.md) | `import memory.pool` | Fixed-capacity object pools, size-classed buffer leases, and generational slab slots |
+| [Arena](docs/modules/arena.md) | `import memory.arena` | Bounded bump allocation, double-ended shared arenas, mark rollback, scratch space, and region finalizers |
+| [Pool](docs/modules/pool.md) | `import memory.pool` | Fixed-capacity object pools, per-worker batch magazines, size-classed buffer leases, generational slabs, and O(1) TLSF allocation |
 | [Mapped](docs/modules/mapped.md) | `import memory.mapped` | File mappings with access and fallback modes (flushing is not a durable commit) |
 | [Virtual](docs/modules/virtual.md) | `import memory.virtual` | Capability probes, anonymous regions, page advice/discard, and best-effort NUMA binding |
 
@@ -111,8 +111,7 @@ buffer to a helper also avoids [V 0.5.3 heap promotion under `-gc none`](docs/ow
 Toolchain and dependency pins live in [`.v-version`](.v-version),
 [`tools/v-commit`](tools/v-commit), [`vlint.toml`](vlint.toml),
 [`tools/drift/cli-version`](tools/drift/cli-version), and
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) (6 contracts / 59 cases,
-all owner-approved). Install `radoxv/base` in `~/.vmodules/base` or as a sibling
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) (6 contracts / 70 cases). Install `radoxv/base` in `~/.vmodules/base` or as a sibling
 directory named `base`.
 
 ```sh

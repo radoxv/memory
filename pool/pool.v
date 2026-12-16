@@ -79,13 +79,57 @@ pub fn (c PoolConfig) validate() ! {
 	}
 }
 
+const slot_lock_bit = u64(1) << 63
+const slot_gen_mask = ~slot_lock_bit
+const slot_gen_max = slot_gen_mask // odd: (1 << 63) - 1
+
 // PoolStats is an atomic single-lock snapshot of Pool[T] occupancy and state.
+// Conservation invariant: in_use + magazine_retained + available == capacity.
 pub struct PoolStats {
 pub:
-	capacity  int
-	in_use    int
-	available int
-	closed    bool
+	capacity          int
+	in_use            int
+	available         int
+	magazine_retained int
+	closed            bool
+}
+
+@[heap]
+struct MagazineNode {
+mut:
+	pad_pre0    u64
+	pad_pre1    u64
+	pad_pre2    u64
+	pad_pre3    u64
+	pad_pre4    u64
+	pad_pre5    u64
+	pad_pre6    u64
+	pad_pre7    u64
+	lock_word   u64
+	local_slots []int
+	local_len   int
+	batch_cap   int
+	prev        &MagazineNode = unsafe { nil }
+	next        &MagazineNode = unsafe { nil }
+	pad_post0   u64
+	pad_post1   u64
+	pad_post2   u64
+	pad_post3   u64
+	pad_post4   u64
+	pad_post5   u64
+	pad_post6   u64
+	pad_post7   u64
+}
+
+@[inline]
+fn (mut n MagazineNode) lock() {
+	for !stdatomic.compare_and_swap_u64(&n.lock_word, 0, 1) {
+	}
+}
+
+@[inline]
+fn (mut n MagazineNode) unlock() {
+	stdatomic.store_u64(&n.lock_word, 0)
 }
 
 @[heap]
@@ -95,20 +139,21 @@ mut:
 	raw_slots        &u8         = unsafe { nil }
 	slots            &T          = unsafe { nil }
 	capacity         int
-	generations      []u64
-	in_use           []bool
+	slot_meta        []u64
 	free_stack       []int
 	free_top         int
-	active_count     int
 	zero_on_release  bool
 	closed           bool
+	closed_atomic    u64
 	ref_count        u64
+	mag_head         &MagazineNode = unsafe { nil }
 	has_budget_lease bool
 	budget_lease     resources.Lease
 }
 
 // Pool manages a fixed-capacity free list of homogeneous objects with thread-safe acquire/release.
-// Single owner per Pool handle; outstanding Leases remain safely releasable after close()/destroy().
+// Single owner per Pool handle; outstanding Leases and PoolMagazines remain safely releasable
+// after close()/destroy().
 pub struct Pool[T] {
 mut:
 	state &PoolState[T] = unsafe { nil }
@@ -124,6 +169,25 @@ mut:
 	generation u64
 }
 
+fn destroy_pool_state_unlocked[T](st_in &PoolState[T]) {
+	mut st := unsafe { st_in }
+	st.mtx.destroy()
+	unsafe { free(st.mtx) }
+	if st.raw_slots != unsafe { nil } {
+		unsafe { free(st.raw_slots) }
+	}
+	if st.slot_meta.cap > 0 {
+		unsafe { st.slot_meta.free() }
+	}
+	if st.free_stack.cap > 0 {
+		unsafe { st.free_stack.free() }
+	}
+	if st.has_budget_lease {
+		st.budget_lease.close()
+	}
+	unsafe { free(st) }
+}
+
 fn release_pool_state[T](st_in &PoolState[T]) {
 	if st_in == unsafe { nil } {
 		return
@@ -136,24 +200,7 @@ fn release_pool_state[T](st_in &PoolState[T]) {
 	if !should_free {
 		return
 	}
-	st.mtx.destroy()
-	unsafe { free(st.mtx) }
-	if st.raw_slots != unsafe { nil } {
-		unsafe { free(st.raw_slots) }
-	}
-	if st.generations.cap > 0 {
-		unsafe { st.generations.free() }
-	}
-	if st.in_use.cap > 0 {
-		unsafe { st.in_use.free() }
-	}
-	if st.free_stack.cap > 0 {
-		unsafe { st.free_stack.free() }
-	}
-	if st.has_budget_lease {
-		st.budget_lease.close()
-	}
-	unsafe { free(st) }
+	destroy_pool_state_unlocked[T](st)
 }
 
 fn init_pool_state[T](cfg PoolConfig, total u64, align u64, has_budget bool, budget_lease resources.Lease) !&PoolState[T] {
@@ -163,8 +210,8 @@ fn init_pool_state[T](cfg PoolConfig, total u64, align u64, has_budget bool, bud
 	}
 	aligned_addr := (u64(raw_slots) + align - 1) & ~(align - 1)
 	slots := unsafe { &T(voidptr(aligned_addr)) }
-	generations := []u64{len: cfg.capacity, cap: cfg.capacity, init: 1}
-	in_use := []bool{len: cfg.capacity, cap: cfg.capacity}
+	// Even slot_meta values represent free/cached slots; odd values represent active leases.
+	slot_meta := []u64{len: cfg.capacity, cap: cfg.capacity, init: 2}
 	mut free_stack := []int{len: cfg.capacity, cap: cfg.capacity}
 	for i := 0; i < cfg.capacity; i++ {
 		free_stack[i] = cfg.capacity - 1 - i
@@ -174,14 +221,14 @@ fn init_pool_state[T](cfg PoolConfig, total u64, align u64, has_budget bool, bud
 		raw_slots:        raw_slots
 		slots:            slots
 		capacity:         cfg.capacity
-		generations:      generations
-		in_use:           in_use
+		slot_meta:        slot_meta
 		free_stack:       free_stack
 		free_top:         cfg.capacity
-		active_count:     0
 		zero_on_release:  cfg.zero_on_release
 		closed:           false
+		closed_atomic:    0
 		ref_count:        1
+		mag_head:         unsafe { nil }
 		has_budget_lease: has_budget
 		budget_lease:     budget_lease
 	}
@@ -196,7 +243,6 @@ fn check_pool_meta_cap(count int, elem_size u64) bool {
 
 fn compute_pool_footprint[T](capacity int) !(u64, u64) {
 	if !check_pool_meta_cap(capacity, u64(sizeof(u64)))
-		|| !check_pool_meta_cap(capacity, u64(sizeof(bool)))
 		|| !check_pool_meta_cap(capacity, u64(sizeof(int))) {
 		return errors.new_literal(err_overflow, .invalid_input, 'pool metadata size exceeds max_int')
 	}
@@ -275,11 +321,12 @@ fn (mut p Pool[T]) acquire_impl(fail_on_exhausted bool) !(Lease[T], bool) {
 	}
 	p.state.free_top--
 	slot := p.state.free_stack[p.state.free_top]
-	p.state.in_use[slot] = true
-	gen := p.state.generations[slot]
-	p.state.active_count++
 	p.state.ref_count++
 	p.state.mtx.unlock()
+	meta_ptr := unsafe { &p.state.slot_meta[slot] }
+	cur := stdatomic.load_u64(meta_ptr) & slot_gen_mask
+	gen := cur + 1
+	stdatomic.store_u64(meta_ptr, gen)
 	return Lease[T]{
 		state:      p.state
 		slot:       slot
@@ -298,7 +345,7 @@ pub fn (mut p Pool[T]) try_acquire() !(Lease[T], bool) {
 	return p.acquire_impl(false)
 }
 
-// stats returns an atomic single-lock snapshot of Pool occupancy and closed state.
+// stats returns an atomic linearizable snapshot of Pool occupancy (including magazine-retained slots) and closed state.
 pub fn (p &Pool[T]) stats() PoolStats {
 	if p.state == unsafe { nil } {
 		return PoolStats{
@@ -306,14 +353,30 @@ pub fn (p &Pool[T]) stats() PoolStats {
 		}
 	}
 	p.state.mtx.lock()
-	st := PoolStats{
-		capacity:  p.state.capacity
-		in_use:    p.state.active_count
-		available: p.state.capacity - p.state.active_count
-		closed:    p.state.closed
+	mut mag_retained := 0
+	mut cur := p.state.mag_head
+	for cur != unsafe { nil } {
+		cur.lock()
+		mag_retained += cur.local_len
+		cur = cur.next
+	}
+	avail := p.state.free_top
+	cap_n := p.state.capacity
+	closed := p.state.closed
+	mut u := p.state.mag_head
+	for u != unsafe { nil } {
+		next := u.next
+		u.unlock()
+		u = next
 	}
 	p.state.mtx.unlock()
-	return st
+	return PoolStats{
+		capacity:          cap_n
+		in_use:            cap_n - avail - mag_retained
+		available:         avail
+		magazine_retained: mag_retained
+		closed:            closed
+	}
 }
 
 // cap returns the fixed slot capacity (0 if uninitialized).
@@ -326,9 +389,14 @@ pub fn (p &Pool[T]) in_use() int {
 	return p.stats().in_use
 }
 
-// available returns cap() - in_use() (locked).
+// available returns the number of slots currently free in the central pool (locked).
 pub fn (p &Pool[T]) available() int {
 	return p.stats().available
+}
+
+// magazine_retained returns the number of idle slots currently cached across live PoolMagazines (locked).
+pub fn (p &Pool[T]) magazine_retained() int {
+	return p.stats().magazine_retained
 }
 
 // is_closed reports whether p is closed or uninitialized (locked).
@@ -343,6 +411,7 @@ pub fn (mut p Pool[T]) close() {
 	}
 	p.state.mtx.lock()
 	p.state.closed = true
+	stdatomic.store_u64(&p.state.closed_atomic, 1)
 	p.state.mtx.unlock()
 }
 
@@ -356,55 +425,72 @@ pub fn (mut p Pool[T]) destroy() {
 	p.state = unsafe { nil }
 	st.mtx.lock()
 	st.closed = true
+	stdatomic.store_u64(&st.closed_atomic, 1)
 	st.mtx.unlock()
 	release_pool_state[T](st)
 }
 
 // get reads the slot value if this lease is active, failing with err_stale_handle after release.
+// Synchronized via per-slot atomic lock bit (zero central mutex contention; safe against torn reads).
 pub fn (l Lease[T]) get() !T {
-	if l.state == unsafe { nil } {
+	if l.state == unsafe { nil } || l.slot < 0 || l.slot >= l.state.slot_meta.len
+		|| (l.generation & 1) == 0 || (l.generation & slot_lock_bit) != 0 {
 		return errors.new_literal(err_stale_handle, .conflict, 'stale pool lease')
 	}
-	l.state.mtx.lock()
-	if !(l.slot >= 0 && l.slot < l.state.capacity && l.state.in_use[l.slot]
-		&& l.state.generations[l.slot] == l.generation) {
-		l.state.mtx.unlock()
-		return errors.new_literal(err_stale_handle, .conflict, 'stale pool lease')
+	meta_ptr := unsafe { &l.state.slot_meta[l.slot] }
+	locked_gen := l.generation | slot_lock_bit
+	for {
+		cur := stdatomic.load_u64(meta_ptr)
+		if (cur & slot_gen_mask) != l.generation {
+			return errors.new_literal(err_stale_handle, .conflict, 'stale pool lease')
+		}
+		if (cur & slot_lock_bit) == 0 {
+			if stdatomic.compare_and_swap_u64(meta_ptr, l.generation, locked_gen) {
+				break
+			}
+		}
 	}
 	slots := l.state.slots
 	val := unsafe { slots[l.slot] }
-	l.state.mtx.unlock()
+	stdatomic.store_u64(meta_ptr, l.generation)
 	return val
 }
 
 // set writes value to the leased slot if active, failing with err_stale_handle after release.
+// Synchronized via per-slot atomic lock bit (zero central mutex contention; safe against torn writes).
 pub fn (mut l Lease[T]) set(value T) ! {
-	if l.state == unsafe { nil } {
+	if l.state == unsafe { nil } || l.slot < 0 || l.slot >= l.state.slot_meta.len
+		|| (l.generation & 1) == 0 || (l.generation & slot_lock_bit) != 0 {
 		return errors.new_literal(err_stale_handle, .conflict, 'stale pool lease')
 	}
-	l.state.mtx.lock()
-	if !(l.slot >= 0 && l.slot < l.state.capacity && l.state.in_use[l.slot]
-		&& l.state.generations[l.slot] == l.generation) {
-		l.state.mtx.unlock()
-		return errors.new_literal(err_stale_handle, .conflict, 'stale pool lease')
+	meta_ptr := unsafe { &l.state.slot_meta[l.slot] }
+	locked_gen := l.generation | slot_lock_bit
+	for {
+		cur := stdatomic.load_u64(meta_ptr)
+		if (cur & slot_gen_mask) != l.generation {
+			return errors.new_literal(err_stale_handle, .conflict, 'stale pool lease')
+		}
+		if (cur & slot_lock_bit) == 0 {
+			if stdatomic.compare_and_swap_u64(meta_ptr, l.generation, locked_gen) {
+				break
+			}
+		}
 	}
 	mut slots := l.state.slots
 	unsafe {
 		slots[l.slot] = value
 	}
-	l.state.mtx.unlock()
+	stdatomic.store_u64(meta_ptr, l.generation)
 }
 
-// is_active reports whether this lease currently holds an active slot (generation-checked under lock).
+// is_active reports whether this lease currently holds an active slot (generation-checked atomically).
 pub fn (l Lease[T]) is_active() bool {
-	if l.state == unsafe { nil } {
+	if l.state == unsafe { nil } || l.slot < 0 || l.slot >= l.state.slot_meta.len
+		|| (l.generation & 1) == 0 || (l.generation & slot_lock_bit) != 0 {
 		return false
 	}
-	l.state.mtx.lock()
-	active := l.slot >= 0 && l.slot < l.state.capacity
-		&& l.state.in_use[l.slot] && l.state.generations[l.slot] == l.generation
-	l.state.mtx.unlock()
-	return active
+	meta_ptr := unsafe { &l.state.slot_meta[l.slot] }
+	return (stdatomic.load_u64(meta_ptr) & slot_gen_mask) == l.generation
 }
 
 // close scrubs slot bytes when zero_on_release is true (else leaves bytes untouched) and returns
@@ -418,27 +504,36 @@ pub fn (mut l Lease[T]) close() {
 	slot := l.slot
 	gen := l.generation
 	l = Lease[T]{}
-	st.mtx.lock()
-	mut released := false
-	if slot >= 0 && slot < st.capacity && st.in_use[slot] && st.generations[slot] == gen {
-		if st.zero_on_release {
-			slots := st.slots
-			zeroize_raw_bytes(unsafe { &u8(&slots[slot]) }, u64(sizeof(T)))
-		}
-		if st.generations[slot] == max_u64 {
-			st.generations[slot] = 1
-		} else {
-			st.generations[slot]++
-		}
-		st.in_use[slot] = false
-		st.free_stack[st.free_top] = slot
-		st.free_top++
-		st.active_count--
-		released = true
+	if slot < 0 || slot >= st.slot_meta.len || (gen & 1) == 0 || (gen & slot_lock_bit) != 0 {
+		return
 	}
+	meta_ptr := unsafe { &st.slot_meta[slot] }
+	next_even := if gen >= slot_gen_max { u64(2) } else { gen + 1 }
+	target_meta := if st.zero_on_release { u64(0) } else { next_even }
+	for {
+		cur := stdatomic.load_u64(meta_ptr)
+		if (cur & slot_gen_mask) != gen {
+			return
+		}
+		if (cur & slot_lock_bit) == 0 {
+			if stdatomic.compare_and_swap_u64(meta_ptr, gen, target_meta) {
+				break
+			}
+		}
+	}
+	if st.zero_on_release {
+		slots := st.slots
+		zeroize_raw_bytes(unsafe { &u8(&slots[slot]) }, u64(sizeof(T)))
+		stdatomic.store_u64(meta_ptr, next_even)
+	}
+	st.mtx.lock()
+	st.free_stack[st.free_top] = slot
+	st.free_top++
+	st.ref_count--
+	should_free := st.ref_count == 0
 	st.mtx.unlock()
-	if released {
-		release_pool_state[T](st)
+	if should_free {
+		destroy_pool_state_unlocked[T](st)
 	}
 }
 
