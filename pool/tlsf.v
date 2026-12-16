@@ -214,7 +214,35 @@ pub fn (s TlsfStats) external_fragmentation_ppm() u64 {
 	if s.free_bytes == 0 || s.largest_free_block >= s.free_bytes {
 		return 0
 	}
-	return ((s.free_bytes - s.largest_free_block) * 1_000_000) / s.free_bytes
+	if s.largest_free_block == 0 {
+		return 1_000_000
+	}
+	diff := s.free_bytes - s.largest_free_block
+	if diff <= max_u64 / 1_000_000 {
+		return (diff * 1_000_000) / s.free_bytes
+	}
+	scale := u64(1_000_000)
+	den := s.free_bytes
+	mut q := u64(0)
+	mut r := u64(0)
+	for bit := 19; bit >= 0; bit-- {
+		if r >= den - r {
+			r = r - (den - r)
+			q = (q << 1) | 1
+		} else {
+			r = r + r
+			q <<= 1
+		}
+		if ((scale >> u64(bit)) & 1) != 0 {
+			if r >= den - diff {
+				r = r - (den - diff)
+				q++
+			} else {
+				r += diff
+			}
+		}
+	}
+	return q
 }
 
 struct TlsfSlot {

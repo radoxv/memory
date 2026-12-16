@@ -184,10 +184,10 @@ $if linux {
 			}
 			return pos
 		}
-		mut digits := [16]u8{}
+		mut digits := [20]u8{}
 		mut count := 0
 		mut v := val
-		for v > 0 && count < 16 {
+		for v > 0 && count < 20 {
 			digits[count] = u8(`0` + (v % 10))
 			v /= 10
 			count++
@@ -665,7 +665,10 @@ pub fn (mut r VirtualRegion) discard_range(offset u64, byte_len u64, fallback Fa
 	$if linux {
 		aligned_start := offset - (offset % r.pg_size)
 		end := offset + byte_len
-		mut aligned_end := memory.align_up(end, r.pg_size) or { r.res_len }
+		mut aligned_end := memory.align_up(end, r.pg_size) or {
+			errors.destroy_error(err)
+			r.res_len
+		}
 		if aligned_end > r.res_len {
 			aligned_end = r.res_len
 		}

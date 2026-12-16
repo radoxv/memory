@@ -819,3 +819,36 @@ fn test_region_lifo_reentrancy_and_budget() ! {
 	r.destroy()
 	assert budget.used() == 0
 }
+
+fn test_arena_max_int_alignment_slack_overflow() ! {
+	near_max_cfg := ArenaConfig{
+		capacity:       u64(max_int)
+		base_alignment: 16
+		max_mark_depth: 2
+		zero_on_reset:  false
+	}
+	if _ := new(near_max_cfg) {
+		assert false
+	} else {
+		assert err.code() == err_overflow
+		errors.destroy_error(err)
+	}
+
+	mut budget := resources.new_budget(resources.BudgetOptions{
+		limits:            resources.Limits{
+			soft: resources.finite_limit(max_u64)
+			hard: resources.finite_limit(max_u64)
+		}
+		max_active_leases: 2
+	})!
+	defer {
+		budget.destroy()
+	}
+	if _ := new_with_budget(near_max_cfg, mut budget) {
+		assert false
+	} else {
+		assert err.code() == err_overflow
+		errors.destroy_error(err)
+	}
+	assert budget.used() == 0
+}

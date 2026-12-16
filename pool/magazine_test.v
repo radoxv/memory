@@ -318,6 +318,13 @@ fn magazine_stress_worker(p_in &Pool[u64], mut shared MagazineStressShared, work
 	mut mag := new_pool_magazine[u64](p, PoolMagazineConfig{ batch_cap: batch_cap }) or {
 		errors.destroy_error(err)
 		stdatomic.add_u64(&shared.unexpected_errors, 1)
+		if num_workers >= 2 {
+			if worker_id == 1 {
+				stdatomic.store_u64(&shared.handoff_ready, 2)
+			} else if worker_id == 2 {
+				stdatomic.store_u64(&shared.handoff_done, 2)
+			}
+		}
 		stdatomic.add_u64(&shared.done_workers, 1)
 		return
 	}
@@ -415,6 +422,12 @@ fn magazine_stress_worker(p_in &Pool[u64], mut shared MagazineStressShared, work
 		stdatomic.store_u64(&shared.handoff_ready, 1)
 		for stdatomic.load_u64(&shared.handoff_done) == 0 {
 		}
+		if stdatomic.load_u64(&shared.handoff_done) == 2 {
+			mag.release(mut hl) or {
+				errors.destroy_error(err)
+				hl.close()
+			}
+		}
 	} else if num_workers >= 2 && worker_id == 2 {
 		for stdatomic.load_u64(&shared.handoff_ready) == 0 {
 		}
@@ -446,14 +459,17 @@ struct LeasePair {
 
 struct SharedLeaseTestCtx {
 mut:
-	lease      Lease[LeasePair]
-	done       u64
-	torn_reads u64
-	reads      u64
-	errs       u64
+	lease        Lease[LeasePair]
+	reader_ready u64
+	done         u64
+	torn_reads   u64
+	reads        u64
+	errs         u64
 }
 
 fn shared_lease_writer(mut ctx SharedLeaseTestCtx, iters int) {
+	for stdatomic.load_u64(&ctx.reader_ready) == 0 {
+	}
 	mut l := ctx.lease
 	for i := 1; i <= iters; i++ {
 		v := u64(i)
@@ -471,7 +487,8 @@ fn shared_lease_writer(mut ctx SharedLeaseTestCtx, iters int) {
 
 fn shared_lease_reader(mut ctx SharedLeaseTestCtx) {
 	l := ctx.lease
-	for stdatomic.load_u64(&ctx.done) == 0 {
+	stdatomic.store_u64(&ctx.reader_ready, 1)
+	for {
 		got := l.get() or {
 			errors.destroy_error(err)
 			stdatomic.add_u64(&ctx.errs, 1)
@@ -481,6 +498,9 @@ fn shared_lease_reader(mut ctx SharedLeaseTestCtx) {
 			stdatomic.add_u64(&ctx.torn_reads, 1)
 		}
 		stdatomic.add_u64(&ctx.reads, 1)
+		if stdatomic.load_u64(&ctx.done) != 0 {
+			break
+		}
 	}
 }
 

@@ -4,6 +4,12 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Harden `memory.mapped` path and I/O FFI boundaries (`open`, `open_with_options`, `open_with_budget`, `open_portable`, `create`, `create_with_budget`, `flush_range`): reject interior NUL bytes fail-closed with `err_invalid_options`, copy paths into a zero-allocation stack NUL-terminated buffer on POSIX so non-NUL-terminated string views never read out of bounds, capture Windows `GetLastError()` before freeing wide buffers, and cap portable `pread`/`pwrite`/`ReadFile`/`WriteFile` transfers to 1 GiB chunks for 64-bit macOS/Windows parity.
+- Align `memory.arena.new` and `memory.arena.new_with_budget` overflow preflight with `DoubleArena` (`capacity > max_int - (base_alignment - 1)`) so alignment-slack overflows fail closed with `arena.err_overflow` before burning an arena ID or propagating `memory.err_overflow`.
+- Fix `u64` multiplication wraparound in `memory.pool.TlsfStats.external_fragmentation_ppm()` for `free_bytes > max_u64 / 1_000_000` and map `memory.err_allocation_failed` to `pool.err_allocation_failed` in `new_slab`.
+- Fix 64-bit `int` decimal truncation in `memory.virtual` Linux sysfs NUMA path formatting (`write_ascii_nonneg_int`) and ensure `VirtualRegion.discard_range` destroys fallback errors cleanly under `-gc none`.
+- Eliminate scheduling flakes in `pool/magazine_test.v` (`run_shared_lease_tsan`) and `memory_test.v` (`test_allocator_concurrent_stats_invariants`) using explicit atomic readiness handshakes and post-condition loops, and make `magazine_stress_worker` handoff error cancellation symmetric.
+
 ## 0.3.1
 
 - Add explicit caller-owned per-worker `PoolMagazine[T]` (`PoolMagazineConfig`, `new_pool_magazine`, `acquire`, `try_acquire`, `release`, `flush`, `cached`, `batch_cap`, `destroy`) in `memory.pool` with batch refill/drain hysteresis, per-slot atomic lock-bit synchronization on `Lease[T]` (preserving concurrent `get`/`set` safety without central mutex contention), exact `PoolStats.magazine_retained` / `Pool.magazine_retained()` accounting (`in_use + magazine_retained + available == capacity`), safe cross-thread lease release, and TSan-verified multi-worker concurrency.

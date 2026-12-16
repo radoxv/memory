@@ -732,3 +732,147 @@ fn test_close_idempotence_and_post_close_rejected() ! {
 		errors.destroy_error(err)
 	}
 }
+
+fn verify_nul_path_budget_rejection(nul_path string, rw_opts OpenOptions) ! {
+	mut budget := resources.new_budget(resources.BudgetOptions{
+		limits:            resources.Limits{
+			soft: resources.finite_limit(128)
+			hard: resources.finite_limit(128)
+		}
+		max_active_leases: 2
+	})!
+	defer {
+		budget.destroy()
+	}
+	if mut m := open_with_budget(nul_path, OpenOptions{
+		access:   .read_only
+		fallback: .fail_closed
+	}, mut budget)
+	{
+		m.close()
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	assert budget.used() == 0
+	if mut m := create_with_budget(nul_path, 32, rw_opts, mut budget) {
+		m.close()
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	assert budget.used() == 0
+}
+
+fn test_path_interior_nul_rejected_and_non_nul_terminated_view() ! {
+	path := make_temp_path(14)
+	defer {
+		cleanup_temp_file(path)
+	}
+
+	rw_opts := OpenOptions{
+		access:   .read_write
+		fallback: .fail_closed
+	}
+	mut seed := box_mapping(create(path, 16, rw_opts)!)
+	mut smv := box_mut_view(seed.mut_view(0, 16)!)
+	smv.set(0, 0xA5)!
+	free_mut_view(smv)
+	seed.flush()!
+	free_mapping(mut seed)
+
+	// Build a path containing an interior NUL: "<existing_path>\0x".
+	mut nul_buf := []u8{len: path.len + 2, cap: path.len + 2}
+	defer {
+		unsafe { nul_buf.free() }
+	}
+	for i := 0; i < path.len; i++ {
+		nul_buf[i] = path[i]
+	}
+	nul_buf[path.len] = 0
+	nul_buf[path.len + 1] = `x`
+	nul_path := unsafe { tos(nul_buf.data, nul_buf.len) }
+
+	if mut m := open(nul_path, .read_only) {
+		m.close()
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	if mut m := open_with_options(nul_path, OpenOptions{
+		access:   .read_only
+		fallback: .portable_copy
+	})
+	{
+		m.close()
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	if mut m := open_portable(nul_path, .read_only) {
+		m.close()
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	if mut m := create(nul_path, 32, rw_opts) {
+		m.close()
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+
+	verify_nul_path_budget_rejection(nul_path, rw_opts)!
+
+	// Original file must remain intact (exact length 16 and sentinel byte 0xA5 preserved).
+	mut verify_len := box_mapping(open(path, .read_only)!)
+	assert verify_len.verify_file_size()! == 16
+	assert verify_len.view(0, 16)!.at(0)! == 0xA5
+	free_mapping(mut verify_len)
+
+	// Paths >= 4096 bytes fail closed on POSIX without heap allocation.
+	$if !windows {
+		mut long_buf := []u8{len: 4096, cap: 4096, init: `a`}
+		defer {
+			unsafe { long_buf.free() }
+		}
+		long_buf[0] = `/`
+		long_path := unsafe { tos(long_buf.data, long_buf.len) }
+		if mut m := open(long_path, .read_only) {
+			m.close()
+			assert false
+		} else {
+			assert err.code() == err_io_failed
+			errors.destroy_error(err)
+		}
+	}
+
+	// Non-NUL-terminated exact-size heap view must not read out-of-bounds under ASan/LSan.
+	raw_path := unsafe { vcalloc(path.len) }
+	if raw_path == unsafe { nil } {
+		panic('test raw path alloc failed')
+	}
+	defer {
+		unsafe { free(raw_path) }
+	}
+	unsafe { vmemcpy(raw_path, path.str, path.len) }
+	unterminated := unsafe { tos(raw_path, path.len) }
+
+	mut m_ro := box_mapping(open(unterminated, .read_only)!)
+	assert m_ro.view(0, 16)!.at(0)! == 0xA5
+	free_mapping(mut m_ro)
+
+	mut m_port := box_mapping(open_portable(unterminated, .read_only)!)
+	assert m_port.view(0, 16)!.at(0)! == 0xA5
+	free_mapping(mut m_port)
+
+	mut m_cr := box_mapping(create(unterminated, 24, rw_opts)!)
+	assert m_cr.len() == 24
+	free_mapping(mut m_cr)
+}

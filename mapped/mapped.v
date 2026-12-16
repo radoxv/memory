@@ -46,6 +46,8 @@ $if !windows {
 	const win_error_path_not_found = u32(3)
 }
 
+const max_io_chunk = u64(0x4000_0000)
+
 // Local stable error codes for module mapped (10400..10499).
 pub const err_invalid_options = 10401
 pub const err_not_found = 10402
@@ -164,9 +166,31 @@ fn compute_effective_align(pg_size u64, offset u64) u64 {
 	return if eff > 0 { eff } else { u64(1) }
 }
 
+fn has_interior_nul(path string) bool {
+	for i := 0; i < path.len; i++ {
+		if path[i] == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 $if !windows {
+	fn open_cpath_nix(path string, open_flags i32, mode i32) i32 {
+		if path.len >= 4096 {
+			C.errno = C.ENAMETOOLONG
+			return -1
+		}
+		mut stack_buf := [4096]u8{}
+		if path != '' {
+			unsafe { vmemcpy(voidptr(&stack_buf[0]), path.str, path.len) }
+		}
+		stack_buf[path.len] = 0
+		return C.open(&char(&stack_buf[0]), open_flags | C.O_CLOEXEC, mode)
+	}
+
 	fn open_fd_nix(path string, open_flags i32) !i32 {
-		fd := C.open(&char(path.str), open_flags | C.O_CLOEXEC, 0o644)
+		fd := open_cpath_nix(path, open_flags, 0o644)
 		if fd < 0 {
 			if C.errno == C.ENOENT {
 				return errors.new_literal(err_not_found, .not_found, 'mapping file not found')
@@ -216,8 +240,9 @@ $if !windows {
 		mut total_read := u64(0)
 		for total_read < byte_len {
 			rem := byte_len - total_read
+			chunk := if rem > max_io_chunk { max_io_chunk } else { rem }
 			dst := unsafe { voidptr(&u8(voidptr(buf_addr)) + total_read) }
-			n := C.pread(fd, dst, uint(rem), i64(total_read))
+			n := C.pread(fd, dst, uint(chunk), i64(total_read))
 			if n < 0 {
 				if C.errno == C.EINTR {
 					continue
@@ -251,9 +276,9 @@ $if !windows {
 		wide := path.to_wide()
 		h_file := C.CreateFileW(wide, desired_access, win_file_share_read | win_file_share_write,
 			unsafe { nil }, creation, win_file_attribute_normal, unsafe { nil })
+		gle := if h_file == voidptr(-1) { C.GetLastError() } else { u32(0) }
 		unsafe { free(wide) }
 		if h_file == voidptr(-1) {
-			gle := C.GetLastError()
 			if gle == win_error_file_not_found || gle == win_error_path_not_found {
 				return errors.new_literal(err_not_found, .not_found, 'mapping file not found')
 			}
@@ -293,9 +318,10 @@ $if !windows {
 		mut total_read := u64(0)
 		for total_read < byte_len {
 			rem := byte_len - total_read
+			chunk := if rem > max_io_chunk { u32(max_io_chunk) } else { u32(rem) }
 			mut got := u32(0)
 			dst := unsafe { voidptr(&u8(voidptr(buf_addr)) + total_read) }
-			if !C.ReadFile(h_file, dst, u32(rem), voidptr(&got), unsafe { nil }) {
+			if !C.ReadFile(h_file, dst, chunk, voidptr(&got), unsafe { nil }) {
 				pbuf.destroy()
 				return errors.new_literal(err_io_failed, .unavailable, 'ReadFile failed during portable load')
 			}
@@ -328,8 +354,8 @@ pub fn open(path string, access Access) !Mapping {
 
 fn open_impl(path string, opts OpenOptions, use_budget bool, mut budget resources.Budget) !Mapping {
 	opts.validate()!
-	if path == '' {
-		return errors.new_literal(err_invalid_options, .invalid_input, 'empty mapping path')
+	if path == '' || has_interior_nul(path) {
+		return errors.new_literal(err_invalid_options, .invalid_input, 'invalid mapping path')
 	}
 	pg := page_size()
 	$if !windows {
@@ -486,7 +512,7 @@ pub fn open_with_budget(path string, opts OpenOptions, mut budget resources.Budg
 
 // open_portable loads an existing non-empty file directly into the .portable_copy backend (is_os_mapped() == false).
 pub fn open_portable(path string, access Access) !Mapping {
-	if access == .unset || path == '' {
+	if access == .unset || path == '' || has_interior_nul(path) {
 		return errors.new_literal(err_invalid_options, .invalid_input, 'invalid portable mapping options')
 	}
 	pg := page_size()
@@ -525,7 +551,7 @@ pub fn open_portable(path string, access Access) !Mapping {
 // the file on disk may already exist at byte_len.
 pub fn create(path string, byte_len u64, opts OpenOptions) !Mapping {
 	opts.validate()!
-	if path == '' || opts.access != .read_write || byte_len == 0 {
+	if path == '' || has_interior_nul(path) || opts.access != .read_write || byte_len == 0 {
 		return errors.new_literal(err_invalid_options, .invalid_input, 'invalid create mapping options')
 	}
 	if byte_len > u64(max_int) {
@@ -533,7 +559,7 @@ pub fn create(path string, byte_len u64, opts OpenOptions) !Mapping {
 	}
 	pg := page_size()
 	$if !windows {
-		fd := C.open(&char(path.str), C.O_RDWR | C.O_CREAT | C.O_TRUNC | C.O_CLOEXEC, 0o644)
+		fd := open_cpath_nix(path, C.O_RDWR | C.O_CREAT | C.O_TRUNC, 0o644)
 		if fd < 0 {
 			return errors.new_literal(err_io_failed, .unavailable, 'failed to create mapping file')
 		}
@@ -667,7 +693,7 @@ pub fn create(path string, byte_len u64, opts OpenOptions) !Mapping {
 // create_with_budget creates and maps path after reserving byte_len from budget.
 pub fn create_with_budget(path string, byte_len u64, opts OpenOptions, mut budget resources.Budget) !Mapping {
 	opts.validate()!
-	if path == '' || opts.access != .read_write || byte_len == 0 {
+	if path == '' || has_interior_nul(path) || opts.access != .read_write || byte_len == 0 {
 		return errors.new_literal(err_invalid_options, .invalid_input, 'invalid create mapping options')
 	}
 	if byte_len > u64(max_int) {
@@ -884,8 +910,9 @@ pub fn (mut m Mapping) flush_range(offset u64, byte_len u64) ! {
 		mut written := u64(0)
 		for written < byte_len {
 			rem := byte_len - written
+			chunk := if rem > max_io_chunk { max_io_chunk } else { rem }
 			src := unsafe { voidptr(&u8(m.addr) + offset + written) }
-			n := C.pwrite(m.fd, src, uint(rem), i64(offset + written))
+			n := C.pwrite(m.fd, src, uint(chunk), i64(offset + written))
 			if n < 0 {
 				if C.errno == C.EINTR {
 					continue
@@ -910,9 +937,10 @@ pub fn (mut m Mapping) flush_range(offset u64, byte_len u64) ! {
 		mut written := u64(0)
 		for written < byte_len {
 			rem := byte_len - written
+			chunk := if rem > max_io_chunk { u32(max_io_chunk) } else { u32(rem) }
 			mut did_write := u32(0)
 			src := unsafe { &u8(m.addr) + offset + written }
-			if !C.WriteFile(m.win_file, src, u32(rem), voidptr(&did_write), unsafe { nil }) {
+			if !C.WriteFile(m.win_file, src, chunk, voidptr(&did_write), unsafe { nil }) {
 				return errors.new_literal(err_io_failed, .unavailable, 'WriteFile failed during portable flush')
 			}
 			if did_write == 0 {

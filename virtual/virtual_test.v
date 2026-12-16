@@ -552,3 +552,16 @@ fn test_reserve_with_budget_and_close_idempotence() ! {
 		errors.destroy_error(err)
 	}
 }
+
+fn test_node_of_and_ascii_int_max_int_no_truncation() {
+	assert node_of(max_int) == none
+	$if linux {
+		mut buf := [96]u8{}
+		n := write_ascii_nonneg_int(mut buf, 0, max_int)
+		expected := if sizeof(int) == 8 { '9223372036854775807' } else { '2147483647' }
+		assert n == expected.len
+		for i := 0; i < expected.len; i++ {
+			assert buf[i] == expected[i]
+		}
+	}
+}
