@@ -2,8 +2,7 @@
 
 User-visible changes, newest release first.
 
-## [Unreleased]
-
+## 0.3.2
 - Harden `memory.mapped` path and I/O FFI boundaries (`open`, `open_with_options`, `open_with_budget`, `open_portable`, `create`, `create_with_budget`, `flush_range`): reject interior NUL bytes fail-closed with `err_invalid_options`, copy paths into a zero-allocation stack NUL-terminated buffer on POSIX so non-NUL-terminated string views never read out of bounds, capture Windows `GetLastError()` before freeing wide buffers, and cap portable `pread`/`pwrite`/`ReadFile`/`WriteFile` transfers to 1 GiB chunks for 64-bit macOS/Windows parity.
 - Align `memory.arena.new` and `memory.arena.new_with_budget` overflow preflight with `DoubleArena` (`capacity > max_int - (base_alignment - 1)`) so alignment-slack overflows fail closed with `arena.err_overflow` before burning an arena ID or propagating `memory.err_overflow`.
 - Fix `u64` multiplication wraparound in `memory.pool.TlsfStats.external_fragmentation_ppm()` for `free_bytes > max_u64 / 1_000_000` and map `memory.err_allocation_failed` to `pool.err_allocation_failed` in `new_slab`.
