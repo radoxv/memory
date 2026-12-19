@@ -2,35 +2,28 @@
 
 ## Supported Versions
 
-| Version | Supported |
+| Version | Security support |
 | --- | --- |
-| `0.1.x` | Yes |
+| Current default branch (`main`) | Best-effort triage |
+| Latest tagged release (see `v.mod` / Releases) | Security fixes as available |
 
 ## Reporting a Vulnerability
 
-Do not disclose vulnerabilities in public issues, discussions, or pull requests.
-Use one of these private channels:
+Do not disclose vulnerability details in public issues, discussions, or pull requests.
+Use [GitHub Private Vulnerability Reporting](https://github.com/radoxv/memory/security/advisories/new).
+If private reporting is unavailable, follow the organization-level
+[Security Policy](https://github.com/radoxv/.github/blob/main/SECURITY.md).
 
-1. [GitHub Private Vulnerability Reporting](https://github.com/radoxv/memory/security/advisories/new).
-2. Email `rad-ox@users.noreply.github.com` with `[SECURITY] memory` in the subject.
-
-Include the affected version, OS and architecture, V version (`v version`),
+Include the affected version or commit, OS and architecture, V version (`v version`),
 a minimal reproduction, and the impact and conditions needed to trigger it.
+Sanitize attachments and logs before uploading.
 
-## Security Model and Verification
+## Security Model
 
-- **Minimal acyclic dependencies.** All 6 modules depend exclusively on
-  `radoxv/base`, V 0.5.3 `vlib`, and platform C ABI, enforced by
-  `python3 tools/check_imports.py`.
-- **Fail-closed defaults and policy separation.** Zero values (`Struct{}`,
-  `.unset`), invalid alignments, oversized metadata counts, cross-owner handles,
-  and out-of-bounds ranges fail closed rather than falling back to hidden
-  defaults.
-- **Manual-memory safety.** `make lsan` compiles and runs every module test
-  suite and the example under `-gc none` with ASan, LSan, and UBSan (`0` leaks),
-  and `vlint` enforces `VL001`–`VL046` including arena/view/alignment safety
-  rules.
-- **Offline verification.** The Makefile exports
-  `V_C_ERROR_BUG_REPORT_DISABLED=1` so V compiler checks do not send compile
-  snippets externally. `make bridge-provenance` checks the vendored MIT DRIFT V
-  bridge against `tools/drift/bridges/drift_v/PROVENANCE.sha256`.
+- Verification runs offline with the pinned V toolchain; set
+  `V_C_ERROR_BUG_REPORT_DISABLED=1` for direct V builds so compile snippets
+  are not sent externally.
+- Verify checksums for pinned toolchains, bridges, and release artifacts.
+  Missing or invalid pins, approvals, or evidence fail closed.
+- See [`docs/governance.md`](../docs/governance.md) and
+  [`docs/release.md`](../docs/release.md) for repository controls.
