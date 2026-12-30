@@ -1,0 +1,54 @@
+drift = "0.3"
+id = "memory-mapped-window"
+intent = "Verify 64-bit page-aligned window mappings (open_window, open_window_with_budget, open_window_portable, align_window) for files exceeding max_int (~2 GiB) with fail-closed validation, positioned flush, and truncation checks in memory.mapped."
+
+[use]
+profile = "memory-api@1"
+
+[scope]
+surface = "memory.mapped"
+writes = ["fs:temp"]
+reads = ["fs:temp"]
+indirect = ["os:mmap"]
+
+[bind]
+code = ["mapped/mapped.v", "mapped/mapped_test.v"]
+
+[cases.window-unset-or-unaligned-fails-closed]
+at = ["unit"]
+writes = []
+when.operation = "window_invalid_options"
+when.int_input = 1
+when.int_arg = 64
+then.ok = false
+then.error_code = "10401"
+then.category = "invalid_input"
+
+[cases.window-offset-overflow-fails-closed]
+at = ["unit"]
+writes = []
+when.operation = "window_offset_overflow"
+then.ok = false
+then.error_code = "10411"
+then.category = "invalid_input"
+
+[cases.window-beyond-eof-fails-closed]
+at = ["unit"]
+writes = ["fs:temp"]
+when.operation = "window_out_of_bounds"
+when.int_input = 8192
+when.int_arg = 8193
+then.ok = false
+then.error_code = "10404"
+then.category = "invalid_input"
+
+[cases.window-above-2gib-os-and-portable-parity]
+at = ["integration"]
+writes = ["fs:temp"]
+when.operation = "window_above_2gib_roundtrip"
+when.int_input = 2147483648
+when.int_arg = 4096
+then.ok = true
+then.error_code = ""
+then.int_output = 90
+then.int_secondary = 195

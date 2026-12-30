@@ -4,7 +4,7 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
-
+- **`memory.mapped`:** add 64-bit page-aligned window mapping API (`WindowOptions`, `AlignedWindow`, `allocation_granularity`, `align_window`, `open_window`, `open_window_with_budget`, `open_window_portable`, `Mapping.file_offset`) supporting files larger than `max_int` (~2 GiB), `usize` 64-bit OS map lengths, window-aware `PageView.file_offset`, `verify_file_size`, and positioned portable `pread`/`pwrite` flush.
 - **Tooling (`vlint.toml`):** enable `vlint 0.3.6` rules `mem-spawn-stack-addr-leak = "error"` (`vlang/v#35004`) and `mem-uninit-voidptr-hazard = "warn"` (76/76 rules).
 - Bump `tools/drift/cli-version` to `0.16.2` and enable `vlint 0.3.5` (74 rules: `build-prod-lto-perf`, `mem-unsafe-mut-alias-hazard`).
 

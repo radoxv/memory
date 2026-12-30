@@ -93,6 +93,71 @@ pub fn (o OpenOptions) validate() ! {
 	}
 }
 
+// WindowOptions configures a page-aligned file mapping window at a 64-bit file offset.
+// All fields must be explicitly set (fail-closed on .unset, zero byte_len, unaligned offset,
+// or 64-bit offset/length overflow).
+pub struct WindowOptions {
+pub:
+	access   Access
+	fallback FallbackMode
+	offset   u64
+	byte_len u64
+}
+
+// validate verifies access, fallback, non-zero byte_len, 64-bit offset bounds, and OS
+// mapping granularity alignment.
+pub fn (o WindowOptions) validate() ! {
+	if o.access == .unset || o.fallback == .unset || o.byte_len == 0 {
+		return errors.new_literal(err_invalid_options, .invalid_input, 'invalid window mapping options')
+	}
+	if o.offset > u64(max_i64) || o.byte_len > u64(max_i64) - o.offset {
+		return errors.new_literal(err_overflow, .invalid_input, 'window offset or length overflows 64-bit file range')
+	}
+	if o.byte_len > u64(max_u32) {
+		return errors.new_literal(err_overflow, .invalid_input, 'window length exceeds OS map length bound')
+	}
+	$if !windows {
+		if u64(C.ptrdiff_t(o.offset)) != o.offset {
+			return errors.new_literal(err_overflow, .invalid_input, 'window offset exceeds platform mmap offset range')
+		}
+	}
+	gran := allocation_granularity()
+	if gran == 0 || o.offset % gran != 0 {
+		return errors.new_literal(err_invalid_options, .invalid_input, 'window offset must be aligned to allocation granularity')
+	}
+}
+
+// AlignedWindow holds the OS-aligned mapping base offset, expanded mapping byte length,
+// and relative byte offset of the caller's requested span inside the window.
+pub struct AlignedWindow {
+pub:
+	offset       u64
+	byte_len     u64
+	inner_offset u64
+}
+
+// align_window aligns an arbitrary non-empty [offset, offset + byte_len) file span down to
+// allocation_granularity(), failing closed on zero length or 64-bit overflow.
+pub fn align_window(offset u64, byte_len u64) !AlignedWindow {
+	if byte_len == 0 {
+		return errors.new_literal(err_invalid_options, .invalid_input, 'window byte_len must be positive')
+	}
+	if offset > u64(max_i64) || byte_len > u64(max_i64) - offset {
+		return errors.new_literal(err_overflow, .invalid_input, 'window span overflows 64-bit file range')
+	}
+	gran := allocation_granularity()
+	rem := offset % gran
+	aligned_off := offset - rem
+	if byte_len > u64(max_i64) - rem {
+		return errors.new_literal(err_overflow, .invalid_input, 'aligned window length overflows 64-bit file range')
+	}
+	return AlignedWindow{
+		offset:       aligned_off
+		byte_len:     byte_len + rem
+		inner_offset: rem
+	}
+}
+
 // page_size returns the OS memory page granularity in bytes.
 pub fn page_size() u64 {
 	_ = os.max_path_len
@@ -112,6 +177,21 @@ pub fn page_size() u64 {
 	}
 }
 
+// allocation_granularity returns the OS mapping offset alignment granularity in bytes
+// (page_size() on POSIX, dwAllocationGranularity on Windows).
+pub fn allocation_granularity() u64 {
+	$if windows {
+		mut si := C.SYSTEM_INFO{}
+		C.GetSystemInfo(&si)
+		if si.dwAllocationGranularity > 0 {
+			return u64(si.dwAllocationGranularity)
+		}
+		return 65536
+	} $else {
+		return page_size()
+	}
+}
+
 // Mapping is a single-owner file-backed memory mapping (OS mmap or explicit portable copy).
 // Zero value Mapping{} is invalid/closed.
 // All derived View[u8], MutView[u8], and PageView handles are invalidated immediately on close().
@@ -121,6 +201,7 @@ pub fn page_size() u64 {
 pub struct Mapping {
 mut:
 	addr             voidptr = unsafe { nil }
+	file_off         u64
 	byte_len         u64
 	pg_size          u64
 	mode             Access
@@ -200,7 +281,7 @@ $if !windows {
 		return fd
 	}
 
-	fn stat_fd_size_nix(fd i32) !u64 {
+	fn stat_fd_file_size_nix(fd i32) !u64 {
 		mut st := unsafe { &C.stat(vcalloc(int(sizeof(C.stat)))) }
 		if st == unsafe { nil } {
 			return errors.new_literal(err_io_failed, .unavailable, 'stat allocation failed')
@@ -214,14 +295,21 @@ $if !windows {
 		if sz <= 0 {
 			return errors.new_literal(err_empty_file, .invalid_input, 'cannot map empty file')
 		}
-		byte_len := u64(sz)
+		return u64(sz)
+	}
+
+	fn stat_fd_size_nix(fd i32) !u64 {
+		byte_len := stat_fd_file_size_nix(fd)!
 		if byte_len > u64(max_int) {
 			return errors.new_literal(err_overflow, .invalid_input, 'mapping size exceeds max_int')
 		}
 		return byte_len
 	}
 
-	fn load_portable_from_fd(fd i32, byte_len u64, pg u64, access Access) !Mapping {
+	fn load_portable_from_fd(fd i32, file_off u64, byte_len u64, pg u64, access Access) !Mapping {
+		if byte_len > u64(max_int) {
+			return errors.new_literal(err_overflow, .invalid_input, 'portable mapping size exceeds max_int')
+		}
 		mut pbuf := unsafe { &memory.AlignedBuffer[u8](vcalloc(int(sizeof(memory.AlignedBuffer[u8])))) }
 		if pbuf == unsafe { nil } {
 			return errors.new_literal(err_io_failed, .unavailable, 'portable buffer struct allocation failed')
@@ -242,7 +330,7 @@ $if !windows {
 			rem := byte_len - total_read
 			chunk := if rem > max_io_chunk { max_io_chunk } else { rem }
 			dst := unsafe { voidptr(&u8(voidptr(buf_addr)) + total_read) }
-			n := C.pread(fd, dst, uint(chunk), i64(total_read))
+			n := C.pread(fd, dst, uint(chunk), i64(file_off + total_read))
 			if n < 0 {
 				if C.errno == C.EINTR {
 					continue
@@ -262,6 +350,7 @@ $if !windows {
 		unsafe { free(voidptr(pbuf)) }
 		return Mapping{
 			addr:         voidptr(buf_addr)
+			file_off:     file_off
 			byte_len:     byte_len
 			pg_size:      pg
 			mode:         access
@@ -287,7 +376,7 @@ $if !windows {
 		return h_file
 	}
 
-	fn stat_handle_size_win(h_file voidptr) !u64 {
+	fn stat_handle_file_size_win(h_file voidptr) !u64 {
 		mut file_size := C.LARGE_INTEGER{}
 		if !C.GetFileSizeEx(h_file, &file_size) {
 			return errors.new_literal(err_io_failed, .unavailable, 'GetFileSizeEx failed')
@@ -295,23 +384,30 @@ $if !windows {
 		if file_size.QuadPart <= 0 {
 			return errors.new_literal(err_empty_file, .invalid_input, 'cannot map empty file')
 		}
-		byte_len := u64(file_size.QuadPart)
+		return u64(file_size.QuadPart)
+	}
+
+	fn stat_handle_size_win(h_file voidptr) !u64 {
+		byte_len := stat_handle_file_size_win(h_file)!
 		if byte_len > u64(max_int) {
 			return errors.new_literal(err_overflow, .invalid_input, 'mapping size exceeds max_int')
 		}
 		return byte_len
 	}
 
-	fn load_portable_from_handle(h_file voidptr, byte_len u64, pg u64, access Access) !Mapping {
+	fn load_portable_from_handle(h_file voidptr, file_off u64, byte_len u64, pg u64, access Access) !Mapping {
+		if byte_len > u64(max_int) {
+			return errors.new_literal(err_overflow, .invalid_input, 'portable mapping size exceeds max_int')
+		}
 		mut pbuf := memory.aligned[u8](int(byte_len), pg)!
 		buf_addr := pbuf.address() or {
 			pbuf.destroy()
 			return err
 		}
-		zero_dist := C.LARGE_INTEGER{
-			QuadPart: 0
+		start_dist := C.LARGE_INTEGER{
+			QuadPart: i64(file_off)
 		}
-		if !C.SetFilePointerEx(h_file, zero_dist, unsafe { nil }, win_file_begin) {
+		if !C.SetFilePointerEx(h_file, start_dist, unsafe { nil }, win_file_begin) {
 			pbuf.destroy()
 			return errors.new_literal(err_io_failed, .unavailable, 'SetFilePointerEx failed')
 		}
@@ -333,6 +429,7 @@ $if !windows {
 		}
 		return Mapping{
 			addr:         voidptr(buf_addr)
+			file_off:     file_off
 			byte_len:     byte_len
 			pg_size:      pg
 			mode:         access
@@ -377,7 +474,7 @@ fn open_impl(path string, opts OpenOptions, use_budget bool, mut budget resource
 		addr := unsafe { C.mmap(nil, uint(byte_len), prot, map_flags, fd, 0) }
 		if addr == voidptr(C.MAP_FAILED) || addr == unsafe { nil } {
 			if opts.fallback == .portable_copy {
-				mut pm := load_portable_from_fd(fd, byte_len, pg, opts.access) or {
+				mut pm := load_portable_from_fd(fd, 0, byte_len, pg, opts.access) or {
 					if use_budget {
 						lease.close()
 					}
@@ -435,7 +532,7 @@ fn open_impl(path string, opts OpenOptions, use_budget bool, mut budget resource
 			unsafe { nil })
 		if h_map == unsafe { nil } {
 			if opts.fallback == .portable_copy {
-				mut pm := load_portable_from_handle(h_file, byte_len, pg, opts.access) or {
+				mut pm := load_portable_from_handle(h_file, 0, byte_len, pg, opts.access) or {
 					if use_budget {
 						lease.close()
 					}
@@ -464,7 +561,7 @@ fn open_impl(path string, opts OpenOptions, use_budget bool, mut budget resource
 		if addr == unsafe { nil } {
 			C.CloseHandle(h_map)
 			if opts.fallback == .portable_copy {
-				mut pm := load_portable_from_handle(h_file, byte_len, pg, opts.access) or {
+				mut pm := load_portable_from_handle(h_file, 0, byte_len, pg, opts.access) or {
 					if use_budget {
 						lease.close()
 					}
@@ -523,7 +620,7 @@ pub fn open_portable(path string, access Access) !Mapping {
 			C.close(fd)
 			return err
 		}
-		return load_portable_from_fd(fd, byte_len, pg, access) or {
+		return load_portable_from_fd(fd, 0, byte_len, pg, access) or {
 			C.close(fd)
 			return err
 		}
@@ -538,7 +635,228 @@ pub fn open_portable(path string, access Access) !Mapping {
 			C.CloseHandle(h_file)
 			return err
 		}
-		return load_portable_from_handle(h_file, byte_len, pg, access) or {
+		return load_portable_from_handle(h_file, 0, byte_len, pg, access) or {
+			C.CloseHandle(h_file)
+			return err
+		}
+	}
+}
+
+fn open_window_impl(path string, opts WindowOptions, use_budget bool, mut budget resources.Budget) !Mapping {
+	opts.validate()!
+	if path == '' || has_interior_nul(path) {
+		return errors.new_literal(err_invalid_options, .invalid_input, 'invalid mapping path')
+	}
+	pg := page_size()
+	$if !windows {
+		open_flags := if opts.access == .read_write { C.O_RDWR } else { C.O_RDONLY }
+		fd := open_fd_nix(path, open_flags)!
+		file_size := stat_fd_file_size_nix(fd) or {
+			C.close(fd)
+			return err
+		}
+		if opts.offset > file_size || opts.byte_len > file_size - opts.offset {
+			C.close(fd)
+			return errors.new_literal(err_out_of_bounds, .invalid_input, 'window extends past end of file')
+		}
+		mut lease := resources.Lease{}
+		if use_budget {
+			lease = budget.acquire(opts.byte_len) or {
+				C.close(fd)
+				return map_budget_error(err)
+			}
+		}
+		prot := if opts.access == .read_only { C.PROT_READ } else { C.PROT_READ | C.PROT_WRITE }
+		map_flags := if opts.access == .copy_on_write { C.MAP_PRIVATE } else { C.MAP_SHARED }
+		addr := unsafe { C.mmap(nil, uint(opts.byte_len), prot, map_flags, fd, C.ptrdiff_t(opts.offset)) }
+		if addr == voidptr(C.MAP_FAILED) || addr == unsafe { nil } {
+			if opts.fallback == .portable_copy {
+				mut pm := load_portable_from_fd(fd, opts.offset, opts.byte_len, pg, opts.access) or {
+					if use_budget {
+						lease.close()
+					}
+					C.close(fd)
+					return err
+				}
+				if use_budget {
+					pm.has_budget_lease = true
+					pm.budget_lease = lease
+				}
+				return pm
+			}
+			if use_budget {
+				lease.close()
+			}
+			C.close(fd)
+			return errors.new_literal(err_mmap_failed, .unavailable, 'os window mmap failed')
+		}
+		return Mapping{
+			addr:             addr
+			file_off:         opts.offset
+			byte_len:         opts.byte_len
+			pg_size:          pg
+			mode:             opts.access
+			os_mapped:        true
+			fd:               fd
+			has_budget_lease: use_budget
+			budget_lease:     lease
+			open:             true
+		}
+	} $else {
+		desired_access := if opts.access == .read_write {
+			win_generic_read | win_generic_write
+		} else {
+			win_generic_read
+		}
+		h_file := open_handle_win(path, desired_access, win_open_existing)!
+		file_size := stat_handle_file_size_win(h_file) or {
+			C.CloseHandle(h_file)
+			return err
+		}
+		if opts.offset > file_size || opts.byte_len > file_size - opts.offset {
+			C.CloseHandle(h_file)
+			return errors.new_literal(err_out_of_bounds, .invalid_input, 'window extends past end of file')
+		}
+		mut lease := resources.Lease{}
+		if use_budget {
+			lease = budget.acquire(opts.byte_len) or {
+				C.CloseHandle(h_file)
+				return map_budget_error(err)
+			}
+		}
+		protect := match opts.access {
+			.read_only { win_page_readonly }
+			.read_write { win_page_readwrite }
+			.copy_on_write { win_page_writecopy }
+			else { win_page_readonly }
+		}
+		h_map := C.CreateFileMappingW(h_file, unsafe { nil }, protect, u32(0), u32(0),
+			unsafe { nil })
+		if h_map == unsafe { nil } {
+			if opts.fallback == .portable_copy {
+				mut pm := load_portable_from_handle(h_file, opts.offset, opts.byte_len, pg,
+					opts.access) or {
+					if use_budget {
+						lease.close()
+					}
+					C.CloseHandle(h_file)
+					return err
+				}
+				if use_budget {
+					pm.has_budget_lease = true
+					pm.budget_lease = lease
+				}
+				return pm
+			}
+			if use_budget {
+				lease.close()
+			}
+			C.CloseHandle(h_file)
+			return errors.new_literal(err_mmap_failed, .unavailable, 'CreateFileMappingW failed for window')
+		}
+		view_access := match opts.access {
+			.read_only { win_file_map_read }
+			.read_write { win_file_map_read | win_file_map_write }
+			.copy_on_write { win_file_map_copy }
+			else { win_file_map_read }
+		}
+		addr := C.MapViewOfFile(h_map, view_access, u32(opts.offset >> 32), u32(opts.offset),
+			uint(opts.byte_len))
+		if addr == unsafe { nil } {
+			C.CloseHandle(h_map)
+			if opts.fallback == .portable_copy {
+				mut pm := load_portable_from_handle(h_file, opts.offset, opts.byte_len, pg,
+					opts.access) or {
+					if use_budget {
+						lease.close()
+					}
+					C.CloseHandle(h_file)
+					return err
+				}
+				if use_budget {
+					pm.has_budget_lease = true
+					pm.budget_lease = lease
+				}
+				return pm
+			}
+			if use_budget {
+				lease.close()
+			}
+			C.CloseHandle(h_file)
+			return errors.new_literal(err_mmap_failed, .unavailable, 'MapViewOfFile failed for window')
+		}
+		return Mapping{
+			addr:             addr
+			file_off:         opts.offset
+			byte_len:         opts.byte_len
+			pg_size:          pg
+			mode:             opts.access
+			os_mapped:        true
+			win_mapping:      h_map
+			win_file:         h_file
+			has_budget_lease: use_budget
+			budget_lease:     lease
+			open:             true
+		}
+	}
+}
+
+// open_window maps a page-aligned [opts.offset, opts.offset + opts.byte_len) window of an
+// existing file, supporting 64-bit offsets and files larger than max_int (~2 GiB).
+pub fn open_window(path string, opts WindowOptions) !Mapping {
+	mut dummy := resources.Budget{}
+	return open_window_impl(path, opts, false, mut dummy)
+}
+
+// open_window_with_budget maps a page-aligned window after reserving opts.byte_len from budget.
+pub fn open_window_with_budget(path string, opts WindowOptions, mut budget resources.Budget) !Mapping {
+	return open_window_impl(path, opts, true, mut budget)
+}
+
+// open_window_portable loads a page-aligned file window directly into the .portable_copy backend.
+pub fn open_window_portable(path string, access Access, offset u64, byte_len u64) !Mapping {
+	opts := WindowOptions{
+		access:   access
+		fallback: .portable_copy
+		offset:   offset
+		byte_len: byte_len
+	}
+	opts.validate()!
+	if path == '' || has_interior_nul(path) {
+		return errors.new_literal(err_invalid_options, .invalid_input, 'invalid portable window mapping options')
+	}
+	pg := page_size()
+	$if !windows {
+		open_flags := if access == .read_write { C.O_RDWR } else { C.O_RDONLY }
+		fd := open_fd_nix(path, open_flags)!
+		file_size := stat_fd_file_size_nix(fd) or {
+			C.close(fd)
+			return err
+		}
+		if offset > file_size || byte_len > file_size - offset {
+			C.close(fd)
+			return errors.new_literal(err_out_of_bounds, .invalid_input, 'window extends past end of file')
+		}
+		return load_portable_from_fd(fd, offset, byte_len, pg, access) or {
+			C.close(fd)
+			return err
+		}
+	} $else {
+		desired_access := if access == .read_write {
+			win_generic_read | win_generic_write
+		} else {
+			win_generic_read
+		}
+		h_file := open_handle_win(path, desired_access, win_open_existing)!
+		file_size := stat_handle_file_size_win(h_file) or {
+			C.CloseHandle(h_file)
+			return err
+		}
+		if offset > file_size || byte_len > file_size - offset {
+			C.CloseHandle(h_file)
+			return errors.new_literal(err_out_of_bounds, .invalid_input, 'window extends past end of file')
+		}
+		return load_portable_from_handle(h_file, offset, byte_len, pg, access) or {
 			C.CloseHandle(h_file)
 			return err
 		}
@@ -714,6 +1032,11 @@ pub fn (m &Mapping) len() u64 {
 	return if m.open { m.byte_len } else { 0 }
 }
 
+// file_offset returns the starting 64-bit byte offset of this mapping within its backing file (0 if closed/invalid).
+pub fn (m &Mapping) file_offset() u64 {
+	return if m.open { m.file_off } else { 0 }
+}
+
 // access returns the configured Access mode (.unset if closed/invalid).
 pub fn (m &Mapping) access() Access {
 	return if m.open { m.mode } else { .unset }
@@ -798,7 +1121,7 @@ pub fn (m &Mapping) page_view(page_index u64) !PageView {
 	return PageView{
 		view:     v
 		pg_index: page_index
-		offset:   off
+		offset:   m.file_off + off
 		valid:    true
 	}
 }
@@ -858,8 +1181,8 @@ pub fn (m &Mapping) verify_file_size() !u64 {
 		}
 		live = u64(file_size.QuadPart)
 	}
-	if live < m.byte_len {
-		return errors.new_literal(err_truncated, .corrupt, 'backing file truncated below mapped length')
+	if live < m.file_off || live - m.file_off < m.byte_len {
+		return errors.new_literal(err_truncated, .corrupt, 'backing file truncated below mapped window')
 	}
 	return live
 }
@@ -905,14 +1228,14 @@ pub fn (mut m Mapping) flush_range(offset u64, byte_len u64) ! {
 		}
 		return
 	}
-	// Portable copy mode: positioned write-back on retained handle.
+	// Portable copy mode: positioned write-back on retained handle at file_off + offset.
 	$if !windows {
 		mut written := u64(0)
 		for written < byte_len {
 			rem := byte_len - written
 			chunk := if rem > max_io_chunk { max_io_chunk } else { rem }
 			src := unsafe { voidptr(&u8(m.addr) + offset + written) }
-			n := C.pwrite(m.fd, src, uint(chunk), i64(offset + written))
+			n := C.pwrite(m.fd, src, uint(chunk), i64(m.file_off + offset + written))
 			if n < 0 {
 				if C.errno == C.EINTR {
 					continue
@@ -929,7 +1252,7 @@ pub fn (mut m Mapping) flush_range(offset u64, byte_len u64) ! {
 		}
 	} $else {
 		off_dist := C.LARGE_INTEGER{
-			QuadPart: i64(offset)
+			QuadPart: i64(m.file_off + offset)
 		}
 		if !C.SetFilePointerEx(m.win_file, off_dist, unsafe { nil }, win_file_begin) {
 			return errors.new_literal(err_io_failed, .unavailable, 'SetFilePointerEx failed during portable flush')
