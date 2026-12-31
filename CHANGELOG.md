@@ -4,8 +4,10 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+## 0.4.0
+
 - Reject final-component symlinks when opening or creating POSIX file mappings and probing Linux huge-page counts. Cover sparse mapping windows above 4 GiB and truncation inside the last page.
-- Configure all 96 `gc-none-v053` lint rules, pin DRIFT CLI `0.19.0`, and update shared CI and release workflows to `v1.0.10`.
+- Configure all 96 `gc-none-v053` lint rules, pin DRIFT CLI `0.19.0`, and update shared CI and release workflows to `v1.0.11` with `radoxv/base` pinned to `v0.4.1`.
 - **`memory.mapped`:** add 64-bit page-aligned window mapping API (`WindowOptions`, `AlignedWindow`, `allocation_granularity`, `align_window`, `open_window`, `open_window_with_budget`, `open_window_portable`, `Mapping.file_offset`) supporting files larger than `max_int` (~2 GiB), `usize` 64-bit OS map lengths, window-aware `PageView.file_offset`, `verify_file_size`, and positioned portable `pread`/`pwrite` flush.
 - **Tooling (`vlint.toml`):** enable `vlint 0.3.6` rules `mem-spawn-stack-addr-leak = "error"` (`vlang/v#35004`) and `mem-uninit-voidptr-hazard = "warn"` (76/76 rules).
 - Bump `tools/drift/cli-version` to `0.16.2` and enable `vlint 0.3.5` (74 rules: `build-prod-lto-perf`, `mem-unsafe-mut-alias-hazard`).
