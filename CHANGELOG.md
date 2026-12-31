@@ -4,6 +4,8 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Add a fail-closed Linux CI gate requiring 65% line coverage in each library source file.
+
 ## 0.4.0
 
 - Reject final-component symlinks when opening or creating POSIX file mappings and probing Linux huge-page counts. Cover sparse mapping windows above 4 GiB and truncation inside the last page.
