@@ -67,6 +67,21 @@ fn test_probe_capabilities() {
 	}
 }
 
+fn test_sysfs_probe_rejects_final_symlink() ! {
+	$if linux {
+		path := make_temp_path(2)
+		link := make_temp_path(3)
+		defer {
+			cleanup_temp_file(link)
+			cleanup_temp_file(path)
+		}
+		os.write_file(path, '1\n')!
+		os.symlink(path, link)!
+		assert read_sysfs_positive_u64(&char(path.str))
+		assert !read_sysfs_positive_u64(&char(link.str))
+	}
+}
+
 fn test_unset_reserve_options_fail_closed() {
 	bad_opts := [
 		ReserveOptions{},

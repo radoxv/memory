@@ -877,6 +877,49 @@ fn test_path_interior_nul_rejected_and_non_nul_terminated_view() ! {
 	free_mapping(mut m_cr)
 }
 
+fn test_mapping_rejects_final_symlink_without_truncating_target() ! {
+	$if !windows {
+		path := make_temp_path(15)
+		link := make_temp_path(16)
+		defer {
+			cleanup_temp_file(link)
+			cleanup_temp_file(path)
+		}
+		os.write_file(path, 'abc')!
+		os.symlink(path, link)!
+		if mut m := open(link, .read_only) {
+			m.close()
+			assert false
+		} else {
+			assert err.code() == err_io_failed
+			errors.destroy_error(err)
+		}
+		if mut m := open_window_portable(link, .read_write, 0, 3) {
+			m.close()
+			assert false
+		} else {
+			assert err.code() == err_io_failed
+			errors.destroy_error(err)
+		}
+		if mut m := create(link, 16, OpenOptions{
+			access:   .read_write
+			fallback: .portable_copy
+		}) {
+			m.close()
+			assert false
+		} else {
+			assert err.code() == err_io_failed
+			errors.destroy_error(err)
+		}
+		mut target := open(path, .read_only)!
+		defer {
+			target.close()
+		}
+		assert target.len() == 3
+		assert read_mapped_byte(target, 0, 3, 0)! == `a`
+	}
+}
+
 fn test_window_options_and_align_window_fail_closed() ! {
 	gran := allocation_granularity()
 	assert gran >= page_size()
@@ -1032,11 +1075,16 @@ fn test_open_window_read_write_portable_and_budget() ! {
 	free_mapping(mut verify)
 }
 
-fn test_open_window_beyond_max_int_sparse_offset() ! {
+fn test_open_window_sparse_offsets() ! {
+	check_sparse_window(u64(0x8000_0000))!
+	if sizeof(voidptr) == 8 {
+		check_sparse_window(u64(0x1_0000_0000) + allocation_granularity())!
+	}
+}
+
+fn check_sparse_window(high_off u64) ! {
 	$if !windows {
 		gran := allocation_granularity()
-		// 2 GiB + 1 page (> max_int = 2147483647), sparse file consumes ~0 disk blocks.
-		high_off := u64(0x8000_0000)
 		if high_off % gran != 0 {
 			return
 		}
@@ -1050,7 +1098,7 @@ fn test_open_window_beyond_max_int_sparse_offset() ! {
 		C.close(fd)
 		assert trunc_rc == 0
 
-		// OS window above 2 GiB writes and persists cleanly.
+		// OS and portable backends must address the same bytes at the sparse file's end.
 		mut w_os := box_mapping(open_window(path, WindowOptions{
 			access:   .read_write
 			fallback: .fail_closed
@@ -1067,11 +1115,17 @@ fn test_open_window_beyond_max_int_sparse_offset() ! {
 		w_os.flush_range(0, 8)!
 		free_mapping(mut w_os)
 
-		// Portable window at the same > 2 GiB offset reads the exact persisted bytes.
 		mut w_port := box_mapping(open_window_portable(path, .read_only, high_off, gran)!)
 		assert w_port.file_offset() == high_off
 		assert w_port.view(0, 8)!.at(0)! == 0x5A
 		assert w_port.view(0, 8)!.at(7)! == 0xC3
+		os.truncate(path, high_off + gran - 1)!
+		if _ := w_port.verify_file_size() {
+			assert false
+		} else {
+			assert err.code() == err_truncated
+			errors.destroy_error(err)
+		}
 		free_mapping(mut w_port)
 	}
 }

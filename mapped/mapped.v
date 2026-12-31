@@ -267,7 +267,7 @@ $if !windows {
 			unsafe { vmemcpy(voidptr(&stack_buf[0]), path.str, path.len) }
 		}
 		stack_buf[path.len] = 0
-		return C.open(&char(&stack_buf[0]), open_flags | C.O_CLOEXEC, mode)
+		return C.open(&char(&stack_buf[0]), open_flags | C.O_CLOEXEC | C.O_NOFOLLOW, mode)
 	}
 
 	fn open_fd_nix(path string, open_flags i32) !i32 {
@@ -1144,7 +1144,7 @@ pub fn (m &Mapping) copy_into(offset u64, mut dst []u8) !int {
 }
 
 // verify_file_size performs a point-in-time OS size check via the retained fd/handle and fails with
-// err_truncated if < len(). Does not prevent subsequent external truncation or SIGBUS.
+// err_truncated if the file ends before file_offset() + len(). Does not prevent later truncation or SIGBUS.
 pub fn (m &Mapping) verify_file_size() !u64 {
 	if !m.open {
 		return errors.new_literal(err_closed, .closed, 'mapping is closed')

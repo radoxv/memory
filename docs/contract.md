@@ -1,6 +1,6 @@
 # Behaviour Contracts and DRIFT Assurance
 
-DRIFT schema `0.3` is the sole authoritative source for approved behavioural contracts (pinned CLI `0.14.1`, pinned source revision in `tools/drift/revision`). `README.md` and `docs/modules/*.md` explain the API; they never override approved contracts.
+DRIFT schema `0.3` is the sole authoritative source for approved behavioural contracts (CLI version in `tools/drift/cli-version`, pinned source revision in `tools/drift/revision`). `README.md` and `docs/modules/*.md` explain the API; they never override approved contracts.
 
 ## Contract Plan (6 Modules)
 
