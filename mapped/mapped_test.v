@@ -876,3 +876,202 @@ fn test_path_interior_nul_rejected_and_non_nul_terminated_view() ! {
 	assert m_cr.len() == 24
 	free_mapping(mut m_cr)
 }
+
+fn test_window_options_and_align_window_fail_closed() ! {
+	gran := allocation_granularity()
+	assert gran >= page_size()
+	assert gran > 0 && (gran & (gran - 1)) == 0
+
+	// Zero / unset / zero-len / unaligned / overflow WindowOptions fail closed.
+	zero_opts := WindowOptions{}
+	if _ := zero_opts.validate() {
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	unaligned := WindowOptions{
+		access:   .read_only
+		fallback: .fail_closed
+		offset:   1
+		byte_len: 64
+	}
+	if _ := unaligned.validate() {
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	overflowed := WindowOptions{
+		access:   .read_only
+		fallback: .fail_closed
+		offset:   u64(max_i64) - gran + 1
+		byte_len: gran
+	}
+	if _ := overflowed.validate() {
+		assert false
+	} else {
+		assert err.code() == err_overflow
+		errors.destroy_error(err)
+	}
+
+	// align_window aligns down to allocation_granularity and tracks inner_offset.
+	aw := align_window(gran + 37, 128)!
+	assert aw.offset == gran
+	assert aw.inner_offset == 37
+	assert aw.byte_len == 165
+	if _ := align_window(0, 0) {
+		assert false
+	} else {
+		assert err.code() == err_invalid_options
+		errors.destroy_error(err)
+	}
+	if _ := align_window(u64(max_i64), 1) {
+		assert false
+	} else {
+		assert err.code() == err_overflow
+		errors.destroy_error(err)
+	}
+}
+
+fn read_mapped_byte(m &Mapping, off u64, span u64, idx int) !int {
+	v := m.view(off, span)!
+	b := v.at(idx)!
+	return int(b)
+}
+
+fn test_open_window_read_write_portable_and_budget() ! {
+	gran := allocation_granularity()
+	total_size := gran * 3
+	path := make_temp_path(21)
+	defer {
+		cleanup_temp_file(path)
+	}
+	rw_opts := OpenOptions{
+		access:   .read_write
+		fallback: .fail_closed
+	}
+	mut full := box_mapping(create(path, total_size, rw_opts)!)
+	mut mv := box_mut_view(full.mut_view(0, total_size)!)
+	mv.set(int(gran), 0x42)!
+	mv.set(int(gran + 7), 0x77)!
+	mv.set(int(gran * 2 - 1), 0x99)!
+	free_mut_view(mv)
+	full.flush()!
+	free_mapping(mut full)
+
+	// Map middle page window with explicit budget.
+	mut b := resources.new_budget(resources.BudgetOptions{
+		limits:            resources.Limits{
+			soft: resources.finite_limit(gran)
+			hard: resources.finite_limit(gran)
+		}
+		max_active_leases: 4
+	})!
+	defer {
+		b.destroy()
+	}
+	mut win := box_mapping(open_window_with_budget(path, WindowOptions{
+		access:   .read_write
+		fallback: .fail_closed
+		offset:   gran
+		byte_len: gran
+	}, mut b)!)
+	assert win.file_offset() == gran
+	assert win.len() == gran
+	assert b.used() == gran
+	b0 := read_mapped_byte(win, 0, 8, 0)!
+	b7 := read_mapped_byte(win, 0, 8, 7)!
+	assert b0 == 0x42
+	assert b7 == 0x77
+	pv := win.page_view(0)!
+	assert pv.file_offset() == gran
+	assert win.verify_file_size()! == total_size
+
+	// Out-of-bounds window past EOF fails closed.
+	if mut bad := open_window(path, WindowOptions{
+		access:   .read_only
+		fallback: .fail_closed
+		offset:   gran * 2
+		byte_len: gran + 1
+	}) {
+		bad.close()
+		assert false
+	} else {
+		assert err.code() == err_out_of_bounds
+		errors.destroy_error(err)
+	}
+
+	// Mutate and flush via OS window, verify via portable window at the same 64-bit offset.
+	mut wmv := box_mut_view(win.mut_view(0, 16)!)
+	wmv.set(3, 0xAB)!
+	free_mut_view(wmv)
+	win.flush_range(0, 16)!
+	free_mapping(mut win)
+	assert b.used() == 0
+
+	mut pwin := box_mapping(open_window_portable(path, .read_write, gran, gran)!)
+	assert !pwin.is_os_mapped()
+	assert pwin.file_offset() == gran
+	pb3 := read_mapped_byte(pwin, 0, 16, 3)!
+	assert pb3 == 0xAB
+	mut pmv := box_mut_view(pwin.mut_view(4, 4)!)
+	pmv.set(0, 0xCD)!
+	free_mut_view(pmv)
+	pwin.flush_range(4, 4)!
+	free_mapping(mut pwin)
+
+	mut verify := box_mapping(open_window(path, WindowOptions{
+		access:   .read_only
+		fallback: .fail_closed
+		offset:   gran
+		byte_len: gran
+	})!)
+	vb4 := read_mapped_byte(verify, 0, 16, 4)!
+	assert vb4 == 0xCD
+	free_mapping(mut verify)
+}
+
+fn test_open_window_beyond_max_int_sparse_offset() ! {
+	$if !windows {
+		gran := allocation_granularity()
+		// 2 GiB + 1 page (> max_int = 2147483647), sparse file consumes ~0 disk blocks.
+		high_off := u64(0x8000_0000)
+		if high_off % gran != 0 {
+			return
+		}
+		path := make_temp_path(22)
+		defer {
+			cleanup_temp_file(path)
+		}
+		fd := open_cpath_nix(path, C.O_RDWR | C.O_CREAT | C.O_TRUNC, 0o644)
+		assert fd >= 0
+		trunc_rc := C.ftruncate(fd, i64(high_off + gran))
+		C.close(fd)
+		assert trunc_rc == 0
+
+		// OS window above 2 GiB writes and persists cleanly.
+		mut w_os := box_mapping(open_window(path, WindowOptions{
+			access:   .read_write
+			fallback: .fail_closed
+			offset:   high_off
+			byte_len: gran
+		})!)
+		assert w_os.file_offset() == high_off
+		assert w_os.len() == gran
+		assert w_os.verify_file_size()! == high_off + gran
+		mut mv := box_mut_view(w_os.mut_view(0, 8)!)
+		mv.set(0, 0x5A)!
+		mv.set(7, 0xC3)!
+		free_mut_view(mv)
+		w_os.flush_range(0, 8)!
+		free_mapping(mut w_os)
+
+		// Portable window at the same > 2 GiB offset reads the exact persisted bytes.
+		mut w_port := box_mapping(open_window_portable(path, .read_only, high_off, gran)!)
+		assert w_port.file_offset() == high_off
+		assert w_port.view(0, 8)!.at(0)! == 0x5A
+		assert w_port.view(0, 8)!.at(7)! == 0xC3
+		free_mapping(mut w_port)
+	}
+}
