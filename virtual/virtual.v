@@ -135,7 +135,7 @@ pub fn (n NumaNode) is_valid() bool {
 
 $if linux {
 	fn read_sysfs_positive_u64(path &char) bool {
-		fd := unsafe { C.open(path, C.O_RDONLY | C.O_CLOEXEC) }
+		fd := unsafe { C.open(path, C.O_RDONLY | C.O_CLOEXEC | C.O_NOFOLLOW) }
 		if fd < 0 {
 			return false
 		}

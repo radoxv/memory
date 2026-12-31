@@ -33,7 +33,8 @@ fn create_sparse_file(path string, total_size u64) ! {
 	if os.exists(path) {
 		os.rm(path) or { unsafe { err.free() } }
 	}
-	fd := C.open(&char(path.str), C.O_RDWR | C.O_CREAT | C.O_EXCL, 0o600)
+	fd := C.open(&char(path.str), C.O_RDWR | C.O_CREAT | C.O_EXCL | C.O_CLOEXEC | C.O_NOFOLLOW,
+		0o600)
 	if fd < 0 {
 		return error('failed to create sparse temp file')
 	}

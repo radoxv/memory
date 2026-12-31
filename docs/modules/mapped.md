@@ -36,6 +36,8 @@ Provides cross-platform (Linux, macOS, Windows) file-backed memory mappings with
 - `pub fn page_size() u64` — queries OS page granularity (`sysconf(_SC_PAGESIZE)` on POSIX, `GetSystemInfo` on Windows).
 
 ### `Mapping` (Single-Owner Mapped File)
+On POSIX, all open and create operations (including windows and portable copies) reject a symbolic link in the final path component with `err_io_failed`. The OS checks this during `open`, before truncation. Parent directories may still be symlinks.
+
 - `open(path string, access Access) !Mapping` — concise default path using `.fail_closed` (fails if `access == .unset`).
 - `open_with_options(path string, opts OpenOptions) !Mapping`
 - `open_with_budget(path string, opts OpenOptions, mut budget resources.Budget) !Mapping`
@@ -49,7 +51,7 @@ Provides cross-platform (Linux, macOS, Windows) file-backed memory mappings with
   - `page_view(page_index u64) !PageView` — non-owning read-only view of page `page_index` (`[page_index * pg, min((page_index+1)*pg, len))`).
   - `copy_into(offset u64, mut dst []u8) !int` — bounds-checked copy into caller buffer.
 - Integrity & flushing:
-  - `verify_file_size() !u64` — point-in-time check of live backing file size via retained fd/handle; returns `err_truncated` if `< len()`. Does not prevent subsequent external truncation or POSIX `SIGBUS`. (On Windows, OS-mapped files refuse concurrent external truncation with `ERROR_USER_MAPPED_FILE`; `.portable_copy` allows portable truncation verification across all 3 OSes.)
+  - `verify_file_size() !u64` — point-in-time check of live backing file size via retained fd/handle; returns `err_truncated` if the size is below `file_offset() + len()`. Does not prevent subsequent external truncation or POSIX `SIGBUS`. (On Windows, OS-mapped files refuse concurrent external truncation with `ERROR_USER_MAPPED_FILE`; `.portable_copy` allows portable truncation verification across all 3 OSes.)
   - `flush() !`, `flush_range(offset u64, byte_len u64) !` — flushes dirty pages via page-aligned `msync(MS_SYNC)` / `FlushViewOfFile`+`FlushFileBuffers` (or positioned write-back on retained handle in `.portable_copy`). Rejects `.read_only` and `.copy_on_write` with `err_read_only`. **Explicitly does not guarantee atomic crash-safe transaction commit.**
   - `@[unsafe] raw_addr() voidptr` — base mapped address while open (returns `nil` when closed; consumed by `memory.virtual.advise_mapping`).
 - Teardown:
