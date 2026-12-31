@@ -43,7 +43,7 @@ then.error_code = "10404"
 then.category = "invalid_input"
 
 [cases.window-above-2gib-os-and-portable-parity]
-at = ["integration"]
+at = ["unit"]
 writes = ["fs:temp"]
 when.operation = "window_above_2gib_roundtrip"
 when.int_input = 2147483648

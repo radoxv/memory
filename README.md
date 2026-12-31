@@ -111,7 +111,7 @@ buffer to a helper also avoids [V 0.5.3 heap promotion under `-gc none`](docs/ow
 Toolchain and dependency pins live in [`.v-version`](.v-version),
 [`tools/v-commit`](tools/v-commit), [`vlint.toml`](vlint.toml),
 [`tools/drift/cli-version`](tools/drift/cli-version), and
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) (6 contracts / 70 cases). Install `radoxv/base` in `~/.vmodules/base` or as a sibling
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) (7 contracts / 74 cases). Install `radoxv/base` in `~/.vmodules/base` or as a sibling
 directory named `base`.
 
 ```sh
@@ -132,7 +132,7 @@ make test              # run all 12 unit/law suites + example (GC default)
 make lsan              # run suites + example under -gc none + ASan/LSan/UBSan
 make tsan              # run allocator and pool concurrency suites under ThreadSanitizer
 make lint              # run vlint against vlint.toml
-make drift-check       # validate .drift/ config, profile, and 6 contracts
+make drift-check       # validate .drift/ config, profile, and 7 contracts
 make drift-gate        # run bridge suite + contract mutants + drift gate
 make bridge-provenance # verify SHA-256 digests of vendored tools/drift/bridges/drift_v
 ```
