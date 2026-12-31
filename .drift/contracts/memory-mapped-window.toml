@@ -6,7 +6,7 @@ intent = "Verify 64-bit page-aligned window mappings (open_window, open_window_w
 profile = "memory-api@1"
 
 [scope]
-surface = "memory.mapped"
+surface = "memory.mapped.window"
 writes = ["fs:temp"]
 reads = ["fs:temp"]
 indirect = ["os:mmap"]
@@ -52,3 +52,9 @@ then.ok = true
 then.error_code = ""
 then.int_output = 90
 then.int_secondary = 195
+
+[approval]
+behavior_ref = "dr2b:512420e272d8"
+assurance_ref = "dr2a:aae806087156"
+by = "Lukasz Radkiewicz"
+at = 2026-12-31T08:26:57Z
